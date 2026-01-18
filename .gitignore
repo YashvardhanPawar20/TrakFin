@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+venv/
+__pycache__/
+*.pyc
+.dart_tool/
+.packages
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Build outputs
+build/
+*.dSYM.zip
+*.dSYM
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Secrets - DO NOT COMMIT
+backend/.env
+backend/firebase_key.json
+voice_expense_app/ios/Runner/GoogleService-Info.plist
+voice_expense_app/android/app/google-services.json
+
+# iOS
+voice_expense_app/ios/Pods/
+voice_expense_app/ios/.symlinks/
+voice_expense_app/ios/Flutter/ephemeral/
+voice_expense_app/ios/Flutter/Flutter.podspec
+voice_expense_app/ios_backup/
+
+# Android
+voice_expense_app/android/.gradle/
+voice_expense_app/android/local.properties
+
+# macOS
+.DS_Store
+*.xcuserstate
+xcuserdata/
+
+# Misc
+*.log
+.gemini/

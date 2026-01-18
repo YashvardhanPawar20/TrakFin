@@ -1,0 +1,90 @@
+from fastapi import FastAPI
+from pymongo import MongoClient
+from dotenv import load_dotenv
+from pathlib import Path
+import os
+
+from schemas.expense import ExpenseCreate
+from datetime import datetime
+
+import certifi
+
+import firebase_admin
+from firebase_admin import credentials, auth
+
+from fastapi import Depends, HTTPException, Header
+from fastapi import UploadFile, File
+from services.llm_service import process_audio_file
+import shutil
+import tempfile
+
+cred = credentials.Certificate("firebase_key.json")
+firebase_admin.initialize_app(cred)
+
+# 👇 Explicit path to .env
+env_path = Path(__file__).parent / ".env"
+load_dotenv(dotenv_path=env_path)
+
+MONGO_URI = os.getenv("MONGODB_URI")
+DB_NAME = os.getenv("DB_NAME")
+
+if not MONGO_URI or not DB_NAME:
+    raise RuntimeError("Environment variables not loaded properly")
+
+client = MongoClient(
+    MONGO_URI,
+    tls=True,
+    tlsCAFile=certifi.where()
+)
+db = client[DB_NAME]
+
+def verify_firebase_token(authorization: str = Header(...)):
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Invalid auth header")
+
+    token = authorization.split(" ")[1]
+
+    try:
+        decoded_token = auth.verify_id_token(token)
+        return decoded_token["uid"]
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+app = FastAPI()
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "db": "connected"
+    }
+
+@app.post("/expenses")
+def create_expense(
+    expense: ExpenseCreate,
+    user_id: str = Depends(verify_firebase_token)
+):
+    data = expense.dict()
+    data["user_id"] = user_id
+    data["created_at"] = datetime.utcnow()
+    data["updated_at"] = datetime.utcnow()
+
+    db.expenses.insert_one(data)
+    return {"message": "expense saved"}
+
+@app.post("/capture/voice")
+async def capture_voice(
+    file: UploadFile = File(...),
+):
+    # Save UploadFile to a temp file
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".m4a") as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        tmp_path = tmp.name
+    
+    # Process with Gemini
+    result = process_audio_file(tmp_path)
+    
+    # Cleanup
+    os.remove(tmp_path)
+    
+    return result
