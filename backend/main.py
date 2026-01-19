@@ -84,7 +84,24 @@ async def capture_voice(
     # Process with Gemini
     result = process_audio_file(tmp_path)
     
-    # Cleanup
+    # Cleanup temp file
     os.remove(tmp_path)
     
+    # Save to MongoDB (anonymous/demo user for now)
+    expense_doc = {
+        "user_id": "demo_user",  # Will be replaced with real auth later
+        "title": result.get("title", "Voice Capture"),
+        "amount": result.get("amount", 0),
+        "category": result.get("category", "Uncategorized"),
+        "merchant": result.get("merchant", ""),
+        "raw_text": result.get("raw_text", ""),
+        "source": "voice",
+        "created_at": datetime.utcnow(),
+        "updated_at": datetime.utcnow(),
+    }
+    
+    db.expenses.insert_one(expense_doc)
+    
+    # Return result with sync confirmation
+    result["synced"] = True
     return result

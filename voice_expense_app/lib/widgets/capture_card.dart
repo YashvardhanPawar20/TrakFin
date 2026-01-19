@@ -3,12 +3,12 @@ import '../models/capture_event.dart';
 
 class CaptureCard extends StatelessWidget {
   final CaptureEvent capture;
-  final VoidCallback onAttach;
+  final VoidCallback onAttachBill;
 
   const CaptureCard({
     super.key,
     required this.capture,
-    required this.onAttach,
+    required this.onAttachBill,
   });
 
   @override
@@ -73,7 +73,7 @@ class CaptureCard extends StatelessWidget {
             Icons.attach_file,
             color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
           ),
-          onPressed: onAttach,
+          onPressed: onAttachBill,
         ),
       ),
     );

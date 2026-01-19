@@ -6,10 +6,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_options.dart';
 import 'widgets/main_layout.dart';
 import 'screens/auth_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'services/widget_service.dart';
-import 'screens/home_screen.dart'; // Keep for logic if needed, but MainLayout is home
+import 'services/preferences_service.dart';
+import 'services/sync_service.dart';
 import 'theme/app_theme.dart';
-
 import 'services/notification_service.dart';
 
 void main() async {
@@ -19,8 +20,10 @@ void main() async {
   );
   
   // Initialize Services
+  await PreferencesService().init();
   await NotificationService().init();
   await NotificationService().scheduleDailyReminder();
+  SyncService().init();
 
   runApp(const MyApp());
 }
@@ -54,23 +57,51 @@ class _MyAppState extends State<MyApp> {
 
   // Dev Mode Bypass
   bool _isDevBypass = false;
+  
+  // Onboarding complete (checked once)
+  bool? _onboardingComplete;
+
+  void _checkOnboarding() {
+    _onboardingComplete = PreferencesService().isOnboardingComplete;
+  }
 
   @override
   Widget build(BuildContext context) {
+    // Check onboarding status
+    if (_onboardingComplete == null) {
+      _checkOnboarding();
+    }
+
     return MaterialApp(
       navigatorKey: navigatorKey,
       title: 'TrakFin',
       theme: TrakFinTheme.darkTheme,
-      home: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, snapshot) {
-          if (_isDevBypass || snapshot.hasData) {
-            return const MainLayout();
-          }
-          // Pass the bypass callback to AuthScreen
-          return AuthScreen(onBypass: () => setState(() => _isDevBypass = true));
+      home: _buildHome(),
+    );
+  }
+
+  Widget _buildHome() {
+    // Show onboarding if not complete
+    if (_onboardingComplete == false) {
+      return OnboardingScreen(
+        onComplete: () {
+          setState(() {
+            _onboardingComplete = true;
+          });
         },
-      ),
+      );
+    }
+
+    // After onboarding, show auth or main app
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (_isDevBypass || snapshot.hasData) {
+          return const MainLayout();
+        }
+        // Pass the bypass callback to AuthScreen
+        return AuthScreen(onBypass: () => setState(() => _isDevBypass = true));
+      },
     );
   }
 }

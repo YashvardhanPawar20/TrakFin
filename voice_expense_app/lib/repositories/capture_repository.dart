@@ -6,16 +6,24 @@ class CaptureRepository {
   final IsarService _isarService = IsarService();
   final WidgetService _widgetService = WidgetService();
 
-  Future<void> saveCapture(String text, {double? amount, String? category, String? merchant, String? audioPath}) async {
+  Future<void> saveCapture(String text, {
+    double? amount, 
+    String? category, 
+    String? merchant, 
+    String? audioPath, 
+    String? currency,
+    bool isSynced = false,
+  }) async {
     final capture = CaptureEvent()
       ..rawText = text
       ..amount = amount
+      ..currency = currency
       ..category = category
       ..merchant = merchant
       ..audioPath = audioPath
       ..createdAt = DateTime.now()
       ..status = amount != null ? CaptureStatus.parsed : CaptureStatus.captured
-      ..syncState = SyncState.pending;
+      ..syncState = isSynced ? SyncState.synced : SyncState.pending;
 
     await _isarService.saveCapture(capture);
     
@@ -23,8 +31,40 @@ class CaptureRepository {
     await _widgetService.updateWidgetData(capture);
   }
 
+  Future<int> savePendingCapture({required String audioPath, String? rawText}) async {
+    final capture = CaptureEvent()
+      ..rawText = rawText ?? "Voice Capture (Pending)"
+      ..audioPath = audioPath
+      ..createdAt = DateTime.now()
+      ..status = CaptureStatus.captured
+      ..syncState = SyncState.pending;
+
+    return await _isarService.saveCapture(capture);
+  }
+
   Future<List<CaptureEvent>> getRecentCaptures() async {
     return await _isarService.getAllCaptures();
+  }
+
+  Future<List<CaptureEvent>> getPendingCaptures() async {
+    return await _isarService.getCapturesByStatus(CaptureStatus.captured);
+  }
+
+  Future<void> updateCaptureWithAiResults(int id, {String? title, double? amount, String? category, String? merchant}) async {
+    await _isarService.updateCapture(id, (capture) {
+      capture.rawText = title ?? capture.rawText;
+      capture.amount = amount;
+      capture.category = category;
+      capture.merchant = merchant;
+      capture.status = CaptureStatus.parsed;
+      capture.syncState = SyncState.synced;
+    });
+  }
+
+  Future<void> markCaptureSyncFailed(int id) async {
+    await _isarService.updateCapture(id, (capture) {
+      capture.syncState = SyncState.failed;
+    });
   }
 
   Future<void> attachBill(int captureId, String imagePath) async {
