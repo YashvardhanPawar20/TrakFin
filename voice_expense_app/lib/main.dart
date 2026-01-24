@@ -36,6 +36,7 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  final PreferencesService _prefs = PreferencesService();
   
   @override
   void initState() {
@@ -44,6 +45,19 @@ class _MyAppState extends State<MyApp> {
     HomeWidget.setAppGroupId('group.com.trakfin.app');
     HomeWidget.initiallyLaunchedFromHomeWidget().then(_handleWidgetLaunch);
     HomeWidget.widgetClicked.listen(_handleWidgetLaunch);
+    
+    // Listen to theme changes
+    _prefs.addListener(_onThemeChanged);
+  }
+
+  @override
+  void dispose() {
+    _prefs.removeListener(_onThemeChanged);
+    super.dispose();
+  }
+
+  void _onThemeChanged() {
+    setState(() {});
   }
 
   void _handleWidgetLaunch(Uri? uri) {
@@ -75,7 +89,9 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp(
       navigatorKey: navigatorKey,
       title: 'TrakFin',
-      theme: TrakFinTheme.darkTheme,
+      theme: TrakFinTheme.lightTheme,
+      darkTheme: TrakFinTheme.darkTheme,
+      themeMode: _prefs.flutterThemeMode,
       home: _buildHome(),
     );
   }

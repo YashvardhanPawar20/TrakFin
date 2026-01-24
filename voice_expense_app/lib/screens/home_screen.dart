@@ -4,14 +4,15 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:intl/intl.dart';
 
 import '../repositories/capture_repository.dart';
 import '../models/capture_event.dart';
 import '../widgets/pulsing_mic_button.dart';
-import '../widgets/capture_card.dart';
 import '../services/api_service.dart';
 import '../services/sync_service.dart';
 import '../services/preferences_service.dart';
+import '../theme/app_theme.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -31,6 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   bool _isRecording = false;
   bool _isProcessing = false;
+  String _listeningText = '';
 
   @override
   void initState() {
@@ -47,8 +49,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadCaptures() async {
     final captures = await _repository.getRecentCaptures();
+    
+    // Filter to show only today's expenses
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    
+    final todayCaptures = captures.where((capture) {
+      return capture.createdAt.isAfter(todayStart.subtract(const Duration(seconds: 1))) &&
+             capture.createdAt.isBefore(todayEnd.add(const Duration(seconds: 1)));
+    }).toList();
+    
     setState(() {
-      _captures = captures;
+      _captures = todayCaptures;
       _isLoading = false;
     });
   }
@@ -76,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
         
         setState(() {
           _isRecording = true;
+          _listeningText = 'Listening...';
         });
       }
     } catch (e) {
@@ -91,26 +105,21 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _isRecording = false;
         _isProcessing = true;
+        _listeningText = 'Processing...';
       });
 
       if (path != null) {
         final currency = PreferencesService().currency;
-        
-        // Check if online
         final online = await _isOnline();
-        print('📡 Network status: online=$online');
         
         if (online) {
-          // Online: Process immediately with AI
-          _showProcessingFeedback('Processing with AI... 🧠');
-          
           try {
-            print('🚀 Sending to backend: $path');
             final result = await _apiService.uploadVoice(path);
-            print('✅ Backend response: $result');
             
-            // Auto-save without confirmation
-            print('💾 Saving capture...');
+            setState(() {
+              _listeningText = '"${result['raw_text'] ?? 'Voice captured'}"';
+            });
+            
             final isSynced = result['synced'] == true;
             await _repository.saveCapture(
               result['title'] ?? result['raw_text'] ?? "Voice Capture",
@@ -121,31 +130,33 @@ class _HomeScreenState extends State<HomeScreen> {
               currency: currency,
               isSynced: isSynced,
             );
-            print('✅ Capture saved! (synced: $isSynced)');
             
-            print('🔄 Reloading captures...');
             await _loadCaptures();
-            print('📋 Loaded ${_captures.length} captures');
             _showSuccessFeedback(result);
             
           } catch (e) {
-            print('❌ API Error: $e');
-            // Online but API failed - save locally for retry
             await _saveOffline(path, currency);
           }
         } else {
-          // Offline: Save locally for later processing
-          print('📴 Offline - saving locally');
           await _saveOffline(path, currency);
         }
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error stopping record: $e')),
+        SnackBar(content: Text('Error: $e')),
       );
     } finally {
       setState(() {
         _isProcessing = false;
+      });
+      
+      // Clear listening text after delay
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) {
+          setState(() {
+            _listeningText = '';
+          });
+        }
       });
     }
   }
@@ -157,41 +168,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _loadCaptures();
     
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.cloud_off, color: Colors.white),
-              const SizedBox(width: 8),
-              const Expanded(child: Text('Saved offline. Will sync when online.')),
-            ],
-          ),
-          backgroundColor: Colors.orange.shade700,
-        ),
-      );
-    }
-  }
-
-  void _showProcessingFeedback(String message) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-              ),
-              const SizedBox(width: 12),
-              Text(message),
-            ],
-          ),
-          duration: const Duration(seconds: 5),
-        ),
-      );
-    }
+    setState(() {
+      _listeningText = 'Saved offline';
+    });
   }
 
   void _showSuccessFeedback(Map<String, dynamic> result) {
@@ -211,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: Text(
                 amount != null 
-                    ? '$category: $currency${(amount as num).toStringAsFixed(2)} saved!'
+                    ? '$category: $currency${(amount as num).toStringAsFixed(0)} saved!'
                     : 'Capture saved!',
               ),
             ),
@@ -223,25 +202,113 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _attachBill(int captureId) async {
-    final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
-    if (image != null) {
-      await _repository.attachBill(captureId, image.path);
-      _loadCaptures();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bill attached!')),
-      );
+  IconData _getCategoryIcon(String? category) {
+    switch (category?.toLowerCase()) {
+      case 'food':
+        return Icons.local_cafe;
+      case 'transport':
+      case 'transportation':
+        return Icons.local_gas_station;
+      case 'shopping':
+        return Icons.shopping_bag;
+      case 'entertainment':
+        return Icons.movie;
+      case 'utilities':
+        return Icons.bolt;
+      case 'health':
+        return Icons.medical_services;
+      case 'stationery':
+        return Icons.edit_note;
+      default:
+        return Icons.receipt_long;
     }
+  }
+
+  String _formatTime(DateTime dateTime) {
+    return DateFormat('hh:mm a').format(dateTime);
   }
 
   @override
   Widget build(BuildContext context) {
+    final currencySymbol = PreferencesService.getSymbol(PreferencesService().currency);
+    
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            // Recent Captures
+            // Listening Text
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              height: _listeningText.isNotEmpty ? 50 : 20,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Center(
+                child: Text(
+                  _listeningText.isNotEmpty 
+                      ? (_isRecording ? 'Listening: $_listeningText' : _listeningText)
+                      : '',
+                  style: TextStyle(
+                    color: TrakFinTheme.textSecondary,
+                    fontSize: 14,
+                    fontStyle: FontStyle.italic,
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            
+            // Mic Button Section
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 30),
+              child: _isProcessing
+                  ? Column(
+                      children: [
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Processing with AI...',
+                          style: TextStyle(color: TrakFinTheme.textSecondary),
+                        ),
+                      ],
+                    )
+                  : PulsingMicButton(
+                      isRecording: _isRecording,
+                      onTap: _handleMicPress,
+                    ),
+            ),
+            
+            const SizedBox(height: 16),
+            
+            // Today's Expenses Header
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Text(
+                    "Today's Expenses",
+                    style: TextStyle(
+                      color: TrakFinTheme.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (_captures.isNotEmpty)
+                    Text(
+                      '${_captures.length} items',
+                      style: TextStyle(
+                        color: TrakFinTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            
+            const SizedBox(height: 12),
+            
+            // Expenses List
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
@@ -252,45 +319,661 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: [
                               Icon(
                                 Icons.mic_none,
-                                size: 64,
-                                color: Colors.grey.shade400,
+                                size: 48,
+                                color: Colors.grey.shade600,
                               ),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
                               Text(
                                 'Tap the mic to record an expense',
                                 style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 16,
+                                  color: TrakFinTheme.textSecondary,
+                                  fontSize: 14,
                                 ),
                               ),
                             ],
                           ),
                         )
                       : ListView.builder(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
                           itemCount: _captures.length,
                           itemBuilder: (context, index) {
                             final capture = _captures[index];
-                            return CaptureCard(
-                              capture: capture,
-                              onAttachBill: () => _attachBill(capture.id),
-                            );
+                            return _buildExpenseCard(capture, currencySymbol);
                           },
                         ),
             ),
-            
-            // Mic Button
-            Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: _isProcessing
-                  ? const CircularProgressIndicator()
-                  : PulsingMicButton(
-                      isRecording: _isRecording,
-                      onTap: _handleMicPress,
+          ],
+        ),
+      ),
+      // Manual expense button at bottom left
+      floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
+      floatingActionButton: FloatingActionButton(
+        onPressed: _showAddExpenseDialog,
+        backgroundColor: TrakFinTheme.surface,
+        child: Icon(
+          Icons.add,
+          color: TrakFinTheme.primary,
+          size: 28,
+        ),
+        tooltip: 'Add manually',
+      ),
+    );
+  }
+
+  void _showAddExpenseDialog() {
+    final titleController = TextEditingController();
+    final amountController = TextEditingController();
+    final categoryController = TextEditingController();
+    
+    // Get accounts from preferences and use primary source as default
+    final prefs = PreferencesService();
+    final accounts = prefs.accounts;
+    final sources = ['Cash', ...accounts.map((a) => a['name'] as String)];
+    String selectedSource = prefs.primaryPaymentSource;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: TrakFinTheme.surface,
+          title: Row(
+            children: [
+              Icon(Icons.add_circle, color: TrakFinTheme.primary),
+              const SizedBox(width: 10),
+              Text(
+                'Add Expense',
+                style: TextStyle(color: TrakFinTheme.textPrimary),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'e.g., Coffee at Starbucks',
+                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    hintStyle: TextStyle(color: Colors.grey.shade600),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: Colors.grey.shade600),
+                      borderRadius: BorderRadius.circular(8),
                     ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: TrakFinTheme.primary),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: amountController,
+                  keyboardType: TextInputType.number,
+                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Amount',
+                    hintText: 'e.g., 150',
+                    prefixText: '${PreferencesService.getSymbol(PreferencesService().currency)} ',
+                    prefixStyle: TextStyle(color: TrakFinTheme.primary),
+                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    hintStyle: TextStyle(color: Colors.grey.shade600),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: Colors.grey.shade600),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: TrakFinTheme.primary),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: categoryController,
+                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: 'Category',
+                    hintText: 'e.g., Food, Transport, Shopping',
+                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    hintStyle: TextStyle(color: Colors.grey.shade600),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: Colors.grey.shade600),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: TrakFinTheme.primary),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Payment Source Dropdown
+                DropdownButtonFormField<String>(
+                  value: selectedSource,
+                  dropdownColor: TrakFinTheme.surface,
+                  decoration: InputDecoration(
+                    labelText: 'Payment Source',
+                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    prefixIcon: Icon(Icons.account_balance_wallet, color: TrakFinTheme.primary),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: Colors.grey.shade600),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: TrakFinTheme.primary),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  items: sources.map((source) {
+                    return DropdownMenuItem(
+                      value: source,
+                      child: Text(
+                        source,
+                        style: TextStyle(color: TrakFinTheme.textPrimary),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) => setDialogState(() => selectedSource = val!),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: TrakFinTheme.textSecondary),
+              ),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (titleController.text.isEmpty || amountController.text.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Please fill description and amount')),
+                  );
+                  return;
+                }
+                
+                Navigator.pop(context);
+                
+                final currency = PreferencesService().currency;
+                await _repository.saveCapture(
+                  titleController.text,
+                  amount: double.tryParse(amountController.text),
+                  category: categoryController.text.isNotEmpty ? categoryController.text : 'General',
+                  currency: currency,
+                  paymentSource: selectedSource,
+                  isSynced: false, // Manually added, not synced yet
+                );
+                
+                _loadCaptures();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Row(
+                        children: [
+                          const Icon(Icons.check_circle, color: Colors.white),
+                          const SizedBox(width: 8),
+                          Text('${titleController.text} added!'),
+                        ],
+                      ),
+                      backgroundColor: Colors.green.shade700,
+                    ),
+                  );
+                }
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: TrakFinTheme.primary,
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('Add Expense'),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildExpenseCard(CaptureEvent capture, String currencySymbol) {
+    final isSynced = capture.syncState == SyncState.synced;
+    
+    return GestureDetector(
+      onTap: () => _showExpenseActions(capture),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: TrakFinTheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: TrakFinTheme.primary.withValues(alpha: 0.2),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            // Category Icon
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: TrakFinTheme.primary.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                _getCategoryIcon(capture.category),
+                color: TrakFinTheme.primary,
+                size: 22,
+              ),
+            ),
+            
+            const SizedBox(width: 14),
+            
+            // Title and Time
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    capture.rawText ?? 'Voice Capture',
+                    style: TextStyle(
+                      color: TrakFinTheme.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text(
+                        _formatTime(capture.createdAt),
+                        style: TextStyle(
+                          color: TrakFinTheme.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      if (!isSynced) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'Pending',
+                            style: TextStyle(
+                              color: Colors.orange,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            
+            // Amount
+            if (capture.amount != null)
+              Text(
+                '$currencySymbol${capture.amount!.toStringAsFixed(0)}',
+                style: TextStyle(
+                  color: TrakFinTheme.primary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showExpenseActions(CaptureEvent capture) {
+    final currencySymbol = PreferencesService.getSymbol(PreferencesService().currency);
+    
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: TrakFinTheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Handle bar
+            Container(
+              margin: const EdgeInsets.only(top: 12),
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade600,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            
+            // Expense Summary
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: TrakFinTheme.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      _getCategoryIcon(capture.category),
+                      color: TrakFinTheme.primary,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          capture.rawText ?? 'Voice Capture',
+                          style: TextStyle(
+                            color: TrakFinTheme.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          capture.category ?? 'General',
+                          style: TextStyle(
+                            color: TrakFinTheme.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (capture.amount != null)
+                    Text(
+                      '$currencySymbol${capture.amount!.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        color: TrakFinTheme.primary,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            
+            const Divider(height: 1, color: Colors.grey),
+            
+            // Action Buttons
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: Row(
+                children: [
+                  // Edit Button
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        Navigator.pop(context);
+                        _showEditDialog(capture);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        decoration: BoxDecoration(
+                          color: TrakFinTheme.primary.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: TrakFinTheme.primary.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.edit_outlined,
+                              color: TrakFinTheme.primary,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Edit Expense',
+                              style: TextStyle(
+                                color: TrakFinTheme.primary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  
+                  const SizedBox(width: 12),
+                  
+                  // Delete Button
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        Navigator.pop(context);
+                        _confirmDelete(capture);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.red.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              color: Colors.redAccent,
+                              size: 20,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Delete',
+                              style: TextStyle(
+                                color: Colors.redAccent,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEditDialog(CaptureEvent capture) {
+    final titleController = TextEditingController(text: capture.rawText);
+    final amountController = TextEditingController(
+      text: capture.amount?.toStringAsFixed(0) ?? '',
+    );
+    final categoryController = TextEditingController(text: capture.category ?? '');
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: TrakFinTheme.surface,
+        title: Text(
+          'Edit Expense',
+          style: TextStyle(color: TrakFinTheme.textPrimary),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                style: TextStyle(color: TrakFinTheme.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'Description',
+                  labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Colors.grey.shade600),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: TrakFinTheme.primary),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: amountController,
+                keyboardType: TextInputType.number,
+                style: TextStyle(color: TrakFinTheme.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'Amount',
+                  labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Colors.grey.shade600),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: TrakFinTheme.primary),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: categoryController,
+                style: TextStyle(color: TrakFinTheme.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'Category',
+                  labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Colors.grey.shade600),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: TrakFinTheme.primary),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: TrakFinTheme.textSecondary),
+            ),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await _repository.updateCapture(
+                capture.id,
+                title: titleController.text,
+                amount: double.tryParse(amountController.text),
+                category: categoryController.text,
+              );
+              _loadCaptures();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Expense updated!')),
+                );
+              }
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: TrakFinTheme.primary,
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDelete(CaptureEvent capture) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: TrakFinTheme.surface,
+        title: Text(
+          'Delete Expense?',
+          style: TextStyle(color: TrakFinTheme.textPrimary),
+        ),
+        content: Text(
+          'Are you sure you want to delete "${capture.rawText}"?',
+          style: TextStyle(color: TrakFinTheme.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: TrakFinTheme.textSecondary),
+            ),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              
+              // Delete from local database
+              await _repository.deleteCapture(capture.id);
+              
+              // Also delete from MongoDB (if synced)
+              if (capture.syncState == SyncState.synced && capture.rawText != null) {
+                await _apiService.deleteExpense(capture.rawText!);
+              }
+              
+              _loadCaptures();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Expense deleted'),
+                    backgroundColor: Colors.redAccent,
+                  ),
+                );
+              }
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
       ),
     );
   }

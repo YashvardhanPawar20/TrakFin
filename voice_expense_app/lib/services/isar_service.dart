@@ -87,4 +87,11 @@ class IsarService {
       }
     });
   }
+
+  Future<void> deleteCapture(int id) async {
+    final isar = await db;
+    await isar.writeTxn(() async {
+      await isar.captureEvents.delete(id);
+    });
+  }
 }

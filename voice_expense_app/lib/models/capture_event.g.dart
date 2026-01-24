@@ -52,19 +52,24 @@ const CaptureEventSchema = CollectionSchema(
       name: r'merchant',
       type: IsarType.string,
     ),
-    r'rawText': PropertySchema(
+    r'paymentSource': PropertySchema(
       id: 7,
+      name: r'paymentSource',
+      type: IsarType.string,
+    ),
+    r'rawText': PropertySchema(
+      id: 8,
       name: r'rawText',
       type: IsarType.string,
     ),
     r'status': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'status',
       type: IsarType.byte,
       enumMap: _CaptureEventstatusEnumValueMap,
     ),
     r'syncState': PropertySchema(
-      id: 9,
+      id: 10,
       name: r'syncState',
       type: IsarType.byte,
       enumMap: _CaptureEventsyncStateEnumValueMap,
@@ -121,6 +126,12 @@ int _captureEventEstimateSize(
     }
   }
   {
+    final value = object.paymentSource;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
     final value = object.rawText;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
@@ -142,9 +153,10 @@ void _captureEventSerialize(
   writer.writeString(offsets[4], object.currency);
   writer.writeString(offsets[5], object.imagePath);
   writer.writeString(offsets[6], object.merchant);
-  writer.writeString(offsets[7], object.rawText);
-  writer.writeByte(offsets[8], object.status.index);
-  writer.writeByte(offsets[9], object.syncState.index);
+  writer.writeString(offsets[7], object.paymentSource);
+  writer.writeString(offsets[8], object.rawText);
+  writer.writeByte(offsets[9], object.status.index);
+  writer.writeByte(offsets[10], object.syncState.index);
 }
 
 CaptureEvent _captureEventDeserialize(
@@ -162,12 +174,13 @@ CaptureEvent _captureEventDeserialize(
   object.id = id;
   object.imagePath = reader.readStringOrNull(offsets[5]);
   object.merchant = reader.readStringOrNull(offsets[6]);
-  object.rawText = reader.readStringOrNull(offsets[7]);
+  object.paymentSource = reader.readStringOrNull(offsets[7]);
+  object.rawText = reader.readStringOrNull(offsets[8]);
   object.status =
-      _CaptureEventstatusValueEnumMap[reader.readByteOrNull(offsets[8])] ??
+      _CaptureEventstatusValueEnumMap[reader.readByteOrNull(offsets[9])] ??
           CaptureStatus.captured;
   object.syncState =
-      _CaptureEventsyncStateValueEnumMap[reader.readByteOrNull(offsets[9])] ??
+      _CaptureEventsyncStateValueEnumMap[reader.readByteOrNull(offsets[10])] ??
           SyncState.pending;
   return object;
 }
@@ -196,9 +209,11 @@ P _captureEventDeserializeProp<P>(
     case 7:
       return (reader.readStringOrNull(offset)) as P;
     case 8:
+      return (reader.readStringOrNull(offset)) as P;
+    case 9:
       return (_CaptureEventstatusValueEnumMap[reader.readByteOrNull(offset)] ??
           CaptureStatus.captured) as P;
-    case 9:
+    case 10:
       return (_CaptureEventsyncStateValueEnumMap[
               reader.readByteOrNull(offset)] ??
           SyncState.pending) as P;
@@ -1286,6 +1301,160 @@ extension CaptureEventQueryFilter
   }
 
   QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'paymentSource',
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'paymentSource',
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'paymentSource',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'paymentSource',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'paymentSource',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'paymentSource',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'paymentSource',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'paymentSource',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'paymentSource',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'paymentSource',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'paymentSource',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
+      paymentSourceIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'paymentSource',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterFilterCondition>
       rawTextIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(const FilterCondition.isNull(
@@ -1643,6 +1812,19 @@ extension CaptureEventQuerySortBy
     });
   }
 
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterSortBy> sortByPaymentSource() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'paymentSource', Sort.asc);
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterSortBy>
+      sortByPaymentSourceDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'paymentSource', Sort.desc);
+    });
+  }
+
   QueryBuilder<CaptureEvent, CaptureEvent, QAfterSortBy> sortByRawText() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'rawText', Sort.asc);
@@ -1778,6 +1960,19 @@ extension CaptureEventQuerySortThenBy
     });
   }
 
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterSortBy> thenByPaymentSource() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'paymentSource', Sort.asc);
+    });
+  }
+
+  QueryBuilder<CaptureEvent, CaptureEvent, QAfterSortBy>
+      thenByPaymentSourceDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'paymentSource', Sort.desc);
+    });
+  }
+
   QueryBuilder<CaptureEvent, CaptureEvent, QAfterSortBy> thenByRawText() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'rawText', Sort.asc);
@@ -1864,6 +2059,14 @@ extension CaptureEventQueryWhereDistinct
     });
   }
 
+  QueryBuilder<CaptureEvent, CaptureEvent, QDistinct> distinctByPaymentSource(
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'paymentSource',
+          caseSensitive: caseSensitive);
+    });
+  }
+
   QueryBuilder<CaptureEvent, CaptureEvent, QDistinct> distinctByRawText(
       {bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
@@ -1931,6 +2134,13 @@ extension CaptureEventQueryProperty
   QueryBuilder<CaptureEvent, String?, QQueryOperations> merchantProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'merchant');
+    });
+  }
+
+  QueryBuilder<CaptureEvent, String?, QQueryOperations>
+      paymentSourceProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'paymentSource');
     });
   }
 

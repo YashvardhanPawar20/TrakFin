@@ -15,6 +15,7 @@ class CaptureEvent {
   String? currency;
   String? category;
   String? merchant;
+  String? paymentSource; // Bank, Wallet, Cash, Credit, etc.
 
   late DateTime createdAt;
 

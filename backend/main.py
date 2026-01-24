@@ -100,8 +100,20 @@ async def capture_voice(
         "updated_at": datetime.utcnow(),
     }
     
-    db.expenses.insert_one(expense_doc)
+    inserted = db.expenses.insert_one(expense_doc)
     
-    # Return result with sync confirmation
+    # Return result with sync confirmation and MongoDB ID
     result["synced"] = True
+    result["mongo_id"] = str(inserted.inserted_id)
     return result
+
+
+@app.delete("/expenses/{title}")
+def delete_expense(title: str):
+    """Delete an expense by title (since we don't have proper ID sync yet)"""
+    result = db.expenses.delete_one({"title": title})
+    
+    if result.deleted_count > 0:
+        return {"message": "Expense deleted", "deleted": True}
+    else:
+        return {"message": "Expense not found", "deleted": False}

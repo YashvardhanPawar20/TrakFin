@@ -12,6 +12,7 @@ class CaptureRepository {
     String? merchant, 
     String? audioPath, 
     String? currency,
+    String? paymentSource,
     bool isSynced = false,
   }) async {
     final capture = CaptureEvent()
@@ -21,6 +22,7 @@ class CaptureRepository {
       ..category = category
       ..merchant = merchant
       ..audioPath = audioPath
+      ..paymentSource = paymentSource
       ..createdAt = DateTime.now()
       ..status = amount != null ? CaptureStatus.parsed : CaptureStatus.captured
       ..syncState = isSynced ? SyncState.synced : SyncState.pending;
@@ -65,6 +67,18 @@ class CaptureRepository {
     await _isarService.updateCapture(id, (capture) {
       capture.syncState = SyncState.failed;
     });
+  }
+
+  Future<void> updateCapture(int id, {String? title, double? amount, String? category}) async {
+    await _isarService.updateCapture(id, (capture) {
+      if (title != null) capture.rawText = title;
+      if (amount != null) capture.amount = amount;
+      if (category != null) capture.category = category;
+    });
+  }
+
+  Future<void> deleteCapture(int id) async {
+    await _isarService.deleteCapture(id);
   }
 
   Future<void> attachBill(int captureId, String imagePath) async {

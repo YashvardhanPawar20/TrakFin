@@ -23,4 +23,20 @@ class ApiService {
       throw Exception('Failed to upload audio: ${response.statusCode}');
     }
   }
+
+  Future<bool> deleteExpense(String title) async {
+    try {
+      final uri = Uri.parse('$baseUrl/expenses/${Uri.encodeComponent(title)}');
+      final response = await http.delete(uri);
+      
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        return data['deleted'] == true;
+      }
+      return false;
+    } catch (e) {
+      print('Error deleting from MongoDB: $e');
+      return false;
+    }
+  }
 }
