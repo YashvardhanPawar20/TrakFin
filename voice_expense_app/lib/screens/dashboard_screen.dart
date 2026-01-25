@@ -220,7 +220,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? TrakFinTheme.primary : TrakFinTheme.surface,
+          color: isSelected ? TrakFinTheme.primary : TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected ? TrakFinTheme.primary : Colors.grey.shade700,
@@ -229,7 +229,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Text(
           label,
           style: TextStyle(
-            color: isSelected ? Colors.black : TrakFinTheme.textSecondary,
+            color: isSelected ? Colors.black : TrakFinTheme.getTextSecondary(context),
             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
             fontSize: 13,
           ),
@@ -246,7 +246,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? TrakFinTheme.primary : TrakFinTheme.surface,
+          color: isSelected ? TrakFinTheme.primary : TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected ? TrakFinTheme.primary : Colors.grey.shade700,
@@ -256,14 +256,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           children: [
             Icon(
               Icons.date_range,
-              color: isSelected ? Colors.black : TrakFinTheme.textSecondary,
+              color: isSelected ? Colors.black : TrakFinTheme.getTextSecondary(context),
               size: 16,
             ),
             const SizedBox(width: 6),
             Text(
               'Custom',
               style: TextStyle(
-                color: isSelected ? Colors.black : TrakFinTheme.textSecondary,
+                color: isSelected ? Colors.black : TrakFinTheme.getTextSecondary(context),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 fontSize: 13,
               ),
@@ -290,7 +290,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           data: ThemeData.dark().copyWith(
             colorScheme: ColorScheme.dark(
               primary: TrakFinTheme.primary,
-              surface: TrakFinTheme.surface,
+              surface: TrakFinTheme.getSurface(context),
             ),
           ),
           child: child!,
@@ -340,7 +340,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Text(
                 'Total Spent',
                 style: TextStyle(
-                  color: TrakFinTheme.textSecondary,
+                  color: TrakFinTheme.getTextSecondary(context),
                   fontSize: 14,
                 ),
               ),
@@ -350,7 +350,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Text(
             '$currencySymbol${_formatAmount(_totalSpent)}',
             style: TextStyle(
-              color: TrakFinTheme.textPrimary,
+              color: TrakFinTheme.getTextPrimary(context),
               fontSize: 36,
               fontWeight: FontWeight.bold,
             ),
@@ -359,7 +359,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Text(
             _getFilterLabel(),
             style: TextStyle(
-              color: TrakFinTheme.textSecondary,
+              color: TrakFinTheme.getTextSecondary(context),
               fontSize: 13,
             ),
           ),
@@ -380,7 +380,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.grey.shade700),
       ),
@@ -392,7 +392,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Text(
             label,
             style: TextStyle(
-              color: TrakFinTheme.textSecondary,
+              color: TrakFinTheme.getTextSecondary(context),
               fontSize: 12,
             ),
           ),
@@ -406,7 +406,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return Container(
         padding: const EdgeInsets.all(32),
         decoration: BoxDecoration(
-          color: TrakFinTheme.surface,
+          color: TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Colors.grey.shade800),
         ),
@@ -416,7 +416,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 16),
             Text(
               'No expenses in this period',
-              style: TextStyle(color: TrakFinTheme.textSecondary),
+              style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
             ),
           ],
         ),
@@ -429,7 +429,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.grey.shade800),
       ),
@@ -443,7 +443,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Text(
                 'Payment Source Distribution',
                 style: TextStyle(
-                  color: TrakFinTheme.textPrimary,
+                  color: TrakFinTheme.getTextPrimary(context),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
@@ -517,7 +517,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Text(
             source,
             style: TextStyle(
-              color: TrakFinTheme.textPrimary,
+              color: TrakFinTheme.getTextPrimary(context),
               fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
@@ -570,7 +570,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Text(
           category,
           style: TextStyle(
-            color: TrakFinTheme.textSecondary,
+            color: TrakFinTheme.getTextSecondary(context),
             fontSize: 12,
           ),
         ),
@@ -586,7 +586,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     
     return Container(
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.grey.shade800),
       ),
@@ -598,7 +598,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Text(
               'Category-wise Spending',
               style: TextStyle(
-                color: TrakFinTheme.textPrimary,
+                color: TrakFinTheme.getTextPrimary(context),
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
@@ -616,7 +616,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Text(
                     'Category',
                     style: TextStyle(
-                      color: TrakFinTheme.textSecondary,
+                      color: TrakFinTheme.getTextSecondary(context),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -628,7 +628,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     'Amount',
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      color: TrakFinTheme.textSecondary,
+                      color: TrakFinTheme.getTextSecondary(context),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -668,7 +668,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Text(
                       category,
                       style: TextStyle(
-                        color: TrakFinTheme.textPrimary,
+                        color: TrakFinTheme.getTextPrimary(context),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -704,7 +704,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: BoxDecoration(
-          color: TrakFinTheme.surface,
+          color: TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: TrakFinTheme.primary.withValues(alpha: 0.5)),
         ),

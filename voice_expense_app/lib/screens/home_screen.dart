@@ -109,18 +109,30 @@ class _HomeScreenState extends State<HomeScreen> {
       });
 
       if (path != null) {
-        final currency = PreferencesService().currency;
+        final prefs = PreferencesService();
+        final currency = prefs.currency;
+        final primaryPaymentSource = prefs.primaryPaymentSource;
         final online = await _isOnline();
         
         if (online) {
           try {
+            print('📤 Uploading audio to backend: $path');
             final result = await _apiService.uploadVoice(path);
+            print('✅ Backend response: $result');
             
             setState(() {
               _listeningText = '"${result['raw_text'] ?? 'Voice captured'}"';
             });
             
             final isSynced = result['synced'] == true;
+            // Use AI-extracted payment source if mentioned, otherwise fallback to primary
+            final aiPaymentSource = result['payment_source'] as String?;
+            final effectivePaymentSource = (aiPaymentSource != null && aiPaymentSource.isNotEmpty) 
+                ? aiPaymentSource 
+                : primaryPaymentSource;
+            
+            print('💳 Payment source: AI said "$aiPaymentSource", using "$effectivePaymentSource"');
+            
             await _repository.saveCapture(
               result['title'] ?? result['raw_text'] ?? "Voice Capture",
               amount: result['amount'] != null ? (result['amount'] as num).toDouble() : null,
@@ -128,6 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
               merchant: result['merchant'],
               audioPath: path,
               currency: currency,
+              paymentSource: effectivePaymentSource,
               isSynced: isSynced,
             );
             
@@ -135,10 +148,15 @@ class _HomeScreenState extends State<HomeScreen> {
             _showSuccessFeedback(result);
             
           } catch (e) {
-            await _saveOffline(path, currency);
+            print('❌ API Error: $e');
+            setState(() {
+              _listeningText = 'Error: $e';
+            });
+            await _saveOffline(path, currency, primaryPaymentSource);
           }
         } else {
-          await _saveOffline(path, currency);
+          print('📴 Offline - saving locally');
+          await _saveOffline(path, currency, primaryPaymentSource);
         }
       }
     } catch (e) {
@@ -161,10 +179,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _saveOffline(String audioPath, String currency) async {
+  Future<void> _saveOffline(String audioPath, String currency, String paymentSource) async {
     await _repository.savePendingCapture(
       audioPath: audioPath,
       rawText: "Voice Capture (Pending Sync)",
+      paymentSource: paymentSource,
     );
     _loadCaptures();
     
@@ -247,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? (_isRecording ? 'Listening: $_listeningText' : _listeningText)
                       : '',
                   style: TextStyle(
-                    color: TrakFinTheme.textSecondary,
+                    color: TrakFinTheme.getTextSecondary(context),
                     fontSize: 14,
                     fontStyle: FontStyle.italic,
                   ),
@@ -268,7 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 16),
                         Text(
                           'Processing with AI...',
-                          style: TextStyle(color: TrakFinTheme.textSecondary),
+                          style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                         ),
                       ],
                     )
@@ -288,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     "Today's Expenses",
                     style: TextStyle(
-                      color: TrakFinTheme.textPrimary,
+                      color: TrakFinTheme.getTextPrimary(context),
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
@@ -298,7 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text(
                       '${_captures.length} items',
                       style: TextStyle(
-                        color: TrakFinTheme.textSecondary,
+                        color: TrakFinTheme.getTextSecondary(context),
                         fontSize: 12,
                       ),
                     ),
@@ -326,7 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Text(
                                 'Tap the mic to record an expense',
                                 style: TextStyle(
-                                  color: TrakFinTheme.textSecondary,
+                                  color: TrakFinTheme.getTextSecondary(context),
                                   fontSize: 14,
                                 ),
                               ),
@@ -349,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
       floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
       floatingActionButton: FloatingActionButton(
         onPressed: _showAddExpenseDialog,
-        backgroundColor: TrakFinTheme.surface,
+        backgroundColor: TrakFinTheme.getSurface(context),
         child: Icon(
           Icons.add,
           color: TrakFinTheme.primary,
@@ -375,14 +394,14 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: TrakFinTheme.surface,
+          backgroundColor: TrakFinTheme.getSurface(context),
           title: Row(
             children: [
               Icon(Icons.add_circle, color: TrakFinTheme.primary),
               const SizedBox(width: 10),
               Text(
                 'Add Expense',
-                style: TextStyle(color: TrakFinTheme.textPrimary),
+                style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
               ),
             ],
           ),
@@ -392,11 +411,11 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 TextField(
                   controller: titleController,
-                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   decoration: InputDecoration(
                     labelText: 'Description',
                     hintText: 'e.g., Coffee at Starbucks',
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     hintStyle: TextStyle(color: Colors.grey.shade600),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
@@ -412,13 +431,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 TextField(
                   controller: amountController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   decoration: InputDecoration(
                     labelText: 'Amount',
                     hintText: 'e.g., 150',
                     prefixText: '${PreferencesService.getSymbol(PreferencesService().currency)} ',
                     prefixStyle: TextStyle(color: TrakFinTheme.primary),
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     hintStyle: TextStyle(color: Colors.grey.shade600),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
@@ -433,11 +452,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: categoryController,
-                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   decoration: InputDecoration(
                     labelText: 'Category',
                     hintText: 'e.g., Food, Transport, Shopping',
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     hintStyle: TextStyle(color: Colors.grey.shade600),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
@@ -453,10 +472,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Payment Source Dropdown
                 DropdownButtonFormField<String>(
                   value: selectedSource,
-                  dropdownColor: TrakFinTheme.surface,
+                  dropdownColor: TrakFinTheme.getSurface(context),
                   decoration: InputDecoration(
                     labelText: 'Payment Source',
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     prefixIcon: Icon(Icons.account_balance_wallet, color: TrakFinTheme.primary),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
@@ -472,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       value: source,
                       child: Text(
                         source,
-                        style: TextStyle(color: TrakFinTheme.textPrimary),
+                        style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                       ),
                     );
                   }).toList(),
@@ -486,7 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => Navigator.pop(context),
               child: Text(
                 'Cancel',
-                style: TextStyle(color: TrakFinTheme.textSecondary),
+                style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
               ),
             ),
             FilledButton(
@@ -547,7 +566,7 @@ class _HomeScreenState extends State<HomeScreen> {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: TrakFinTheme.surface,
+          color: TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: TrakFinTheme.primary.withValues(alpha: 0.2),
@@ -581,7 +600,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     capture.rawText ?? 'Voice Capture',
                     style: TextStyle(
-                      color: TrakFinTheme.textPrimary,
+                      color: TrakFinTheme.getTextPrimary(context),
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
@@ -594,7 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Text(
                         _formatTime(capture.createdAt),
                         style: TextStyle(
-                          color: TrakFinTheme.textSecondary,
+                          color: TrakFinTheme.getTextSecondary(context),
                           fontSize: 12,
                         ),
                       ),
@@ -646,7 +665,7 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: TrakFinTheme.surface,
+          color: TrakFinTheme.getSurface(context),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
@@ -689,7 +708,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         Text(
                           capture.rawText ?? 'Voice Capture',
                           style: TextStyle(
-                            color: TrakFinTheme.textPrimary,
+                            color: TrakFinTheme.getTextPrimary(context),
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
@@ -700,7 +719,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         Text(
                           capture.category ?? 'General',
                           style: TextStyle(
-                            color: TrakFinTheme.textSecondary,
+                            color: TrakFinTheme.getTextSecondary(context),
                             fontSize: 13,
                           ),
                         ),
@@ -827,10 +846,10 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.surface,
+        backgroundColor: TrakFinTheme.getSurface(context),
         title: Text(
           'Edit Expense',
-          style: TextStyle(color: TrakFinTheme.textPrimary),
+          style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
         ),
         content: SingleChildScrollView(
           child: Column(
@@ -838,10 +857,10 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               TextField(
                 controller: titleController,
-                style: TextStyle(color: TrakFinTheme.textPrimary),
+                style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                 decoration: InputDecoration(
                   labelText: 'Description',
-                  labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                  labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                   enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(color: Colors.grey.shade600),
                     borderRadius: BorderRadius.circular(8),
@@ -856,10 +875,10 @@ class _HomeScreenState extends State<HomeScreen> {
               TextField(
                 controller: amountController,
                 keyboardType: TextInputType.number,
-                style: TextStyle(color: TrakFinTheme.textPrimary),
+                style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                 decoration: InputDecoration(
                   labelText: 'Amount',
-                  labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                  labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                   enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(color: Colors.grey.shade600),
                     borderRadius: BorderRadius.circular(8),
@@ -873,10 +892,10 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: categoryController,
-                style: TextStyle(color: TrakFinTheme.textPrimary),
+                style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                 decoration: InputDecoration(
                   labelText: 'Category',
-                  labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                  labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                   enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(color: Colors.grey.shade600),
                     borderRadius: BorderRadius.circular(8),
@@ -895,7 +914,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => Navigator.pop(context),
             child: Text(
               'Cancel',
-              style: TextStyle(color: TrakFinTheme.textSecondary),
+              style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
             ),
           ),
           FilledButton(
@@ -929,29 +948,33 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.surface,
+        backgroundColor: TrakFinTheme.getSurface(context),
         title: Text(
           'Delete Expense?',
-          style: TextStyle(color: TrakFinTheme.textPrimary),
+          style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
         ),
         content: Text(
           'Are you sure you want to delete "${capture.rawText}"?',
-          style: TextStyle(color: TrakFinTheme.textSecondary),
+          style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
               'Cancel',
-              style: TextStyle(color: TrakFinTheme.textSecondary),
+              style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
             ),
           ),
           FilledButton(
             onPressed: () async {
               Navigator.pop(context);
               
-              // Delete from local database
-              await _repository.deleteCapture(capture.id);
+              // Delete from local database and refund to account
+              await _repository.deleteCapture(
+                capture.id,
+                amount: capture.amount,
+                paymentSource: capture.paymentSource,
+              );
               
               // Also delete from MongoDB (if synced)
               if (capture.syncState == SyncState.synced && capture.rawText != null) {

@@ -45,7 +45,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Text(
                       'Welcome to TrakFin',
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: TrakFinTheme.textPrimary,
+                        color: TrakFinTheme.getTextPrimary(context),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -53,7 +53,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Text(
                       'Track expenses with your voice',
                       style: TextStyle(
-                        color: TrakFinTheme.textSecondary,
+                        color: TrakFinTheme.getTextSecondary(context),
                         fontSize: 14,
                       ),
                     ),
@@ -67,7 +67,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Text(
                 'Select your currency',
                 style: TextStyle(
-                  color: TrakFinTheme.textPrimary,
+                  color: TrakFinTheme.getTextPrimary(context),
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
@@ -78,7 +78,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: TrakFinTheme.surface,
+                    color: TrakFinTheme.getSurface(context),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: TrakFinTheme.primary.withAlpha(50)),
                   ),
@@ -123,7 +123,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         title: Text(
                           currency['code']!,
                           style: TextStyle(
-                            color: TrakFinTheme.textPrimary,
+                            color: TrakFinTheme.getTextPrimary(context),
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
                           ),
@@ -131,7 +131,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         subtitle: Text(
                           currency['name']!,
                           style: TextStyle(
-                            color: TrakFinTheme.textSecondary,
+                            color: TrakFinTheme.getTextSecondary(context),
                             fontSize: 12,
                           ),
                         ),

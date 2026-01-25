@@ -77,6 +77,11 @@ class IsarService {
     });
   }
 
+  Future<CaptureEvent?> getCapture(int id) async {
+    final isar = await db;
+    return await isar.captureEvents.get(id);
+  }
+
   Future<void> attachBill(int id, String imagePath) async {
     final isar = await db;
     await isar.writeTxn(() async {

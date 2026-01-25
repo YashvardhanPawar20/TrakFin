@@ -87,7 +87,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
   Widget _buildSourcesCard(List<Map<String, dynamic>> accounts, String currencySymbol, double totalBalance) {
     return Container(
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.grey.shade800),
       ),
@@ -119,14 +119,14 @@ class _BudgetScreenState extends State<BudgetScreen> {
                       Text(
                         'Total Balance',
                         style: TextStyle(
-                          color: TrakFinTheme.textSecondary,
+                          color: TrakFinTheme.getTextSecondary(context),
                           fontSize: 13,
                         ),
                       ),
                       Text(
                         '$currencySymbol${_formatAmount(totalBalance)}',
                         style: TextStyle(
-                          color: TrakFinTheme.textPrimary,
+                          color: TrakFinTheme.getTextPrimary(context),
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
                         ),
@@ -165,13 +165,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   const SizedBox(height: 12),
                   Text(
                     'No accounts added',
-                    style: TextStyle(color: TrakFinTheme.textSecondary),
+                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     'Add accounts in Settings → Manage Accounts',
                     style: TextStyle(
-                      color: TrakFinTheme.textSecondary,
+                      color: TrakFinTheme.getTextSecondary(context),
                       fontSize: 12,
                     ),
                   ),
@@ -224,14 +224,14 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 Text(
                   account['name'],
                   style: TextStyle(
-                    color: TrakFinTheme.textPrimary,
+                    color: TrakFinTheme.getTextPrimary(context),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 Text(
                   account['type'].toString().toUpperCase(),
                   style: TextStyle(
-                    color: TrakFinTheme.textSecondary,
+                    color: TrakFinTheme.getTextSecondary(context),
                     fontSize: 11,
                   ),
                 ),
@@ -268,7 +268,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: TrakFinTheme.surface,
+          color: TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSet ? TrakFinTheme.primary.withValues(alpha: 0.5) : Colors.grey.shade800,
@@ -299,7 +299,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   Text(
                     title,
                     style: TextStyle(
-                      color: TrakFinTheme.textPrimary,
+                      color: TrakFinTheme.getTextPrimary(context),
                       fontWeight: FontWeight.w600,
                       fontSize: 16,
                     ),
@@ -310,7 +310,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         ? 'Limit: $currencySymbol${_formatAmount(currentAmount)}'
                         : subtitle,
                     style: TextStyle(
-                      color: isSet ? TrakFinTheme.primary : TrakFinTheme.textSecondary,
+                      color: isSet ? TrakFinTheme.primary : TrakFinTheme.getTextSecondary(context),
                       fontSize: 13,
                     ),
                   ),
@@ -352,7 +352,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -382,7 +382,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
             Text(
               title,
               style: TextStyle(
-                color: TrakFinTheme.textPrimary,
+                color: TrakFinTheme.getTextPrimary(context),
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
               ),
@@ -391,7 +391,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
             Text(
               'Set your spending limit',
               style: TextStyle(
-                color: TrakFinTheme.textSecondary,
+                color: TrakFinTheme.getTextSecondary(context),
                 fontSize: 14,
               ),
             ),
@@ -401,7 +401,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
               autofocus: true,
               keyboardType: TextInputType.number,
               style: TextStyle(
-                color: TrakFinTheme.textPrimary,
+                color: TrakFinTheme.getTextPrimary(context),
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
               ),

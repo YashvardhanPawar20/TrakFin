@@ -144,6 +144,64 @@ class PreferencesService extends ChangeNotifier {
     }
   }
 
+  /// Deduct an expense amount from the matching account by name
+  /// Returns true if deduction was successful, false otherwise
+  Future<bool> deductFromAccount(String accountName, double amount) async {
+    if (amount <= 0) return false;
+    
+    final currentAccounts = accounts;
+    
+    // Find account by name (case-insensitive)
+    final index = currentAccounts.indexWhere(
+      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
+    );
+    
+    if (index != -1) {
+      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
+      currentAccounts[index]['balance'] = currentBalance - amount;
+      await saveAccounts(currentAccounts);
+      print('💰 Deducted $amount from ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
+      return true;
+    }
+    
+    // If account name is "Cash" but there's no Cash account, try to find by type
+    if (accountName.toLowerCase() == 'cash') {
+      final cashIndex = currentAccounts.indexWhere(
+        (acc) => (acc['type'] as String).toLowerCase() == 'cash'
+      );
+      if (cashIndex != -1) {
+        final currentBalance = (currentAccounts[cashIndex]['balance'] as num).toDouble();
+        currentAccounts[cashIndex]['balance'] = currentBalance - amount;
+        await saveAccounts(currentAccounts);
+        print('💰 Deducted $amount from Cash account, new balance: ${currentAccounts[cashIndex]['balance']}');
+        return true;
+      }
+    }
+    
+    print('⚠️ Account "$accountName" not found for deduction');
+    return false;
+  }
+
+  /// Add back an expense amount to an account (for expense deletion)
+  Future<bool> refundToAccount(String accountName, double amount) async {
+    if (amount <= 0) return false;
+    
+    final currentAccounts = accounts;
+    final index = currentAccounts.indexWhere(
+      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
+    );
+    
+    if (index != -1) {
+      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
+      currentAccounts[index]['balance'] = currentBalance + amount;
+      await saveAccounts(currentAccounts);
+      print('💰 Refunded $amount to ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
+      return true;
+    }
+    
+    return false;
+  }
+
   // Notification Settings
   bool get notificationsEnabled => _prefs?.getBool(_notificationsEnabledKey) ?? false;
   

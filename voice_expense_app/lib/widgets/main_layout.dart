@@ -48,11 +48,11 @@ class _MainLayoutState extends State<MainLayout> {
     
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF2A2A2A),
-        title: const Text(
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: TrakFinTheme.getSurface(context),
+        title: Text(
           'Choose Theme',
-          style: TextStyle(color: Colors.white),
+          style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -92,17 +92,17 @@ class _MainLayoutState extends State<MainLayout> {
     return ListTile(
       leading: Icon(
         icon,
-        color: isSelected ? TrakFinTheme.primary : Colors.grey,
+        color: isSelected ? TrakFinTheme.getAccentColor(context) : TrakFinTheme.getTextSecondary(context),
       ),
       title: Text(
         title,
         style: TextStyle(
-          color: isSelected ? TrakFinTheme.primary : Colors.white,
+          color: isSelected ? TrakFinTheme.getAccentColor(context) : TrakFinTheme.getTextPrimary(context),
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         ),
       ),
       trailing: isSelected
-          ? Icon(Icons.check_circle, color: TrakFinTheme.primary)
+          ? Icon(Icons.check_circle, color: TrakFinTheme.getAccentColor(context))
           : null,
       onTap: () async {
         await PreferencesService().setThemeMode(mode);
@@ -115,6 +115,8 @@ class _MainLayoutState extends State<MainLayout> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = TrakFinTheme.isDarkMode(context);
+    
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_selectedIndex]),
@@ -123,24 +125,28 @@ class _MainLayoutState extends State<MainLayout> {
         foregroundColor: Theme.of(context).colorScheme.onSurface,
       ),
       drawer: Drawer(
-        backgroundColor: const Color(0xFF1E1E1E),
+        backgroundColor: TrakFinTheme.getSurface(context),
         child: Column(
           children: [
             // Header
             DrawerHeader(
               decoration: BoxDecoration(
-                color: Theme.of(context).primaryColor,
+                gradient: TrakFinTheme.getPrimaryGradient(context),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  const Icon(Icons.mic_none_outlined, color: Colors.white, size: 48),
+                  Icon(
+                    Icons.mic_none_outlined, 
+                    color: isDark ? Colors.black : Colors.white, 
+                    size: 48,
+                  ),
                   const SizedBox(height: 10),
                   Text(
                     'TrakFin',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      color: Colors.white,
+                      color: isDark ? Colors.black : Colors.white,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -180,15 +186,15 @@ class _MainLayoutState extends State<MainLayout> {
                   ),
                   // Theme Selection
                   ListTile(
-                    leading: const Icon(Icons.palette, color: Colors.grey),
-                    title: const Text(
+                    leading: Icon(Icons.palette, color: TrakFinTheme.getTextSecondary(context)),
+                    title: Text(
                       'Theme',
-                      style: TextStyle(color: Colors.white),
+                      style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                     ),
                     trailing: Text(
                       _getThemeName(PreferencesService().themeMode),
                       style: TextStyle(
-                        color: TrakFinTheme.textSecondary,
+                        color: TrakFinTheme.getTextSecondary(context),
                         fontSize: 12,
                       ),
                     ),
@@ -199,7 +205,7 @@ class _MainLayoutState extends State<MainLayout> {
             ),
             
             // Footer - Settings
-            const Divider(color: Colors.grey, height: 1),
+            Divider(color: TrakFinTheme.getTextSecondary(context).withValues(alpha: 0.3), height: 1),
             _buildDrawerItem(
               icon: Icons.settings,
               title: 'Settings',
@@ -234,12 +240,12 @@ class _MainLayoutState extends State<MainLayout> {
     return ListTile(
       leading: Icon(
         icon,
-        color: isSelected ? TrakFinTheme.accentColor : Colors.grey,
+        color: isSelected ? TrakFinTheme.getAccentColor(context) : TrakFinTheme.getTextSecondary(context),
       ),
       title: Text(
         title,
         style: TextStyle(
-          color: isSelected ? TrakFinTheme.accentColor : Colors.white,
+          color: isSelected ? TrakFinTheme.getAccentColor(context) : TrakFinTheme.getTextPrimary(context),
           fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
         ),
       ),

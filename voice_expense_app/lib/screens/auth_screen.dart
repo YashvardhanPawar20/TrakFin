@@ -18,7 +18,7 @@ class AuthScreen extends StatelessWidget {
             Text(
               "TrakFin",
               style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                color: TrakFinTheme.textPrimary,
+                color: TrakFinTheme.getTextPrimary(context),
                 fontWeight: FontWeight.bold,
                 fontSize: 40,
               ),
@@ -42,7 +42,7 @@ class AuthScreen extends StatelessWidget {
               onPressed: onBypass,
               child: Text(
                 "Skip Login (Dev Mode)",
-                style: TextStyle(color: TrakFinTheme.textSecondary),
+                style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
               ),
             ),
           ],

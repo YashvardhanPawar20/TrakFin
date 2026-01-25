@@ -1,10 +1,12 @@
 import '../models/capture_event.dart';
 import '../services/isar_service.dart';
 import '../services/widget_service.dart';
+import '../services/preferences_service.dart';
 
 class CaptureRepository {
   final IsarService _isarService = IsarService();
   final WidgetService _widgetService = WidgetService();
+  final PreferencesService _prefs = PreferencesService();
 
   Future<void> saveCapture(String text, {
     double? amount, 
@@ -29,14 +31,20 @@ class CaptureRepository {
 
     await _isarService.saveCapture(capture);
     
+    // Deduct from account balance if amount and payment source are provided
+    if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
+      await _prefs.deductFromAccount(paymentSource, amount);
+    }
+    
     // Update Widget
     await _widgetService.updateWidgetData(capture);
   }
 
-  Future<int> savePendingCapture({required String audioPath, String? rawText}) async {
+  Future<int> savePendingCapture({required String audioPath, String? rawText, String? paymentSource}) async {
     final capture = CaptureEvent()
       ..rawText = rawText ?? "Voice Capture (Pending)"
       ..audioPath = audioPath
+      ..paymentSource = paymentSource
       ..createdAt = DateTime.now()
       ..status = CaptureStatus.captured
       ..syncState = SyncState.pending;
@@ -77,7 +85,16 @@ class CaptureRepository {
     });
   }
 
-  Future<void> deleteCapture(int id) async {
+  Future<CaptureEvent?> getCapture(int id) async {
+    return await _isarService.getCapture(id);
+  }
+
+  Future<void> deleteCapture(int id, {double? amount, String? paymentSource}) async {
+    // Refund amount back to account if provided
+    if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
+      await _prefs.refundToAccount(paymentSource, amount);
+    }
+    
     await _isarService.deleteCapture(id);
   }
 

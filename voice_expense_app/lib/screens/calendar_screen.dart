@@ -62,7 +62,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _showMonthYearPicker() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -88,7 +88,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           Text(
             'Select Month & Year',
             style: TextStyle(
-              color: TrakFinTheme.textPrimary,
+              color: TrakFinTheme.getTextPrimary(context),
               fontSize: 18,
               fontWeight: FontWeight.bold,
             ),
@@ -110,7 +110,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               Text(
                 '${_selectedMonth.year}',
                 style: TextStyle(
-                  color: TrakFinTheme.textPrimary,
+                  color: TrakFinTheme.getTextPrimary(context),
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
                 ),
@@ -151,7 +151,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   },
                   child: Container(
                     decoration: BoxDecoration(
-                      color: isSelected ? TrakFinTheme.primary : TrakFinTheme.surface,
+                      color: isSelected ? TrakFinTheme.primary : TrakFinTheme.getSurface(context),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isSelected ? TrakFinTheme.primary : Colors.grey.shade700,
@@ -161,7 +161,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     child: Text(
                       monthName,
                       style: TextStyle(
-                        color: isSelected ? Colors.black : TrakFinTheme.textPrimary,
+                        color: isSelected ? Colors.black : TrakFinTheme.getTextPrimary(context),
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),
@@ -227,7 +227,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: TrakFinTheme.surface,
+                color: TrakFinTheme.getSurface(context),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -235,7 +235,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   Text(
                     DateFormat('MMMM yyyy').format(_selectedMonth),
                     style: TextStyle(
-                      color: TrakFinTheme.textPrimary,
+                      color: TrakFinTheme.getTextPrimary(context),
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
@@ -269,7 +269,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               child: Text(
                 day,
                 style: TextStyle(
-                  color: TrakFinTheme.textSecondary,
+                  color: TrakFinTheme.getTextSecondary(context),
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -341,7 +341,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 Text(
                   '$dayNumber',
                   style: TextStyle(
-                    color: isToday ? TrakFinTheme.primary : TrakFinTheme.textPrimary,
+                    color: isToday ? TrakFinTheme.primary : TrakFinTheme.getTextPrimary(context),
                     fontWeight: isToday || isSelected ? FontWeight.bold : FontWeight.normal,
                     fontSize: 16,
                   ),
@@ -385,7 +385,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     return Container(
       constraints: const BoxConstraints(maxHeight: 200),
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         boxShadow: [
           BoxShadow(
@@ -414,7 +414,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 Text(
                   DateFormat('EEEE, MMM d').format(_selectedDate!),
                   style: TextStyle(
-                    color: TrakFinTheme.textPrimary,
+                    color: TrakFinTheme.getTextPrimary(context),
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
@@ -436,7 +436,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               padding: const EdgeInsets.only(bottom: 20),
               child: Text(
                 'No expenses on this day',
-                style: TextStyle(color: TrakFinTheme.textSecondary),
+                style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
               ),
             )
           else
@@ -459,7 +459,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         Expanded(
                           child: Text(
                             expense.rawText ?? 'Expense',
-                            style: TextStyle(color: TrakFinTheme.textPrimary),
+                            style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

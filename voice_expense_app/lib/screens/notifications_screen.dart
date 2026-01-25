@@ -85,7 +85,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         gradient: LinearGradient(
           colors: _notificationsEnabled 
               ? [TrakFinTheme.primary.withValues(alpha: 0.2), TrakFinTheme.primary.withValues(alpha: 0.1)]
-              : [TrakFinTheme.surface, TrakFinTheme.surface],
+              : [TrakFinTheme.getSurface(context), TrakFinTheme.getSurface(context)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -120,7 +120,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 Text(
                   'Notifications',
                   style: TextStyle(
-                    color: TrakFinTheme.textPrimary,
+                    color: TrakFinTheme.getTextPrimary(context),
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                   ),
@@ -131,7 +131,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ? 'Bill reminders are active'
                       : 'Enable to get bill reminders',
                   style: TextStyle(
-                    color: TrakFinTheme.textSecondary,
+                    color: TrakFinTheme.getTextSecondary(context),
                     fontSize: 13,
                   ),
                 ),
@@ -176,7 +176,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.grey.shade800),
       ),
@@ -202,14 +202,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     Text(
                       title,
                       style: TextStyle(
-                        color: TrakFinTheme.textPrimary,
+                        color: TrakFinTheme.getTextPrimary(context),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: TrakFinTheme.textSecondary,
+                        color: TrakFinTheme.getTextSecondary(context),
                         fontSize: 12,
                       ),
                     ),
@@ -250,7 +250,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             child: Text(
               '$currencySymbol${amount.toInt()}',
               style: TextStyle(
-                color: isSelected ? Colors.black : TrakFinTheme.textPrimary,
+                color: isSelected ? Colors.black : TrakFinTheme.getTextPrimary(context),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
             ),
@@ -291,7 +291,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             child: Text(
               delay['label'] as String,
               style: TextStyle(
-                color: isSelected ? Colors.black : TrakFinTheme.textPrimary,
+                color: isSelected ? Colors.black : TrakFinTheme.getTextPrimary(context),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
             ),
@@ -356,7 +356,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: BoxDecoration(
-          color: TrakFinTheme.surface,
+          color: TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: TrakFinTheme.primary.withValues(alpha: 0.5)),
         ),
@@ -385,7 +385,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.surface,
+        backgroundColor: TrakFinTheme.getSurface(context),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
@@ -401,7 +401,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             Expanded(
               child: Text(
                 'Add Bill?',
-                style: TextStyle(color: TrakFinTheme.textPrimary),
+                style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
               ),
             ),
           ],
@@ -412,12 +412,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           children: [
             Text(
               'You added an expense of ${currencySymbol}500.',
-              style: TextStyle(color: TrakFinTheme.textPrimary),
+              style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
             ),
             const SizedBox(height: 8),
             Text(
               'Would you like to attach a bill or receipt?',
-              style: TextStyle(color: TrakFinTheme.textSecondary, fontSize: 14),
+              style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 14),
             ),
           ],
         ),
@@ -426,7 +426,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             onPressed: () => Navigator.pop(context),
             child: Text(
               'Skip',
-              style: TextStyle(color: TrakFinTheme.textSecondary),
+              style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
             ),
           ),
           FilledButton(
@@ -448,7 +448,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void _showBillUploadOptions() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -470,7 +470,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               Text(
                 'Upload Bill',
                 style: TextStyle(
-                  color: TrakFinTheme.textPrimary,
+                  color: TrakFinTheme.getTextPrimary(context),
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -514,7 +514,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             Text(
                               'Take photo now',
                               style: TextStyle(
-                                color: TrakFinTheme.textSecondary,
+                                color: TrakFinTheme.getTextSecondary(context),
                                 fontSize: 11,
                               ),
                             ),
@@ -560,7 +560,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             Text(
                               'Choose from device',
                               style: TextStyle(
-                                color: TrakFinTheme.textSecondary,
+                                color: TrakFinTheme.getTextSecondary(context),
                                 fontSize: 11,
                               ),
                             ),

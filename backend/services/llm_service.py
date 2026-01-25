@@ -35,9 +35,11 @@ def process_audio_file(file_path: str) -> dict:
         - amount (float)
         - category (string, e.g., Food, Travel, Bills)
         - merchant (string)
+        - payment_source (string - extract if mentioned: Cash, Card, UPI, Bank, Wallet, etc. If not mentioned, return null)
         - raw_text (transcription of what was said)
         
         If you can't hear anything clearly, return amount 0.
+        For payment_source: Look for keywords like "cash", "card", "credit card", "debit card", "UPI", "GPay", "PhonePe", "Paytm", "bank", "account", etc.
         """
 
         result = model.generate_content([file, prompt])

@@ -118,14 +118,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: Text(
         title,
         style: TextStyle(
-          color: TrakFinTheme.textPrimary,
+          color: TrakFinTheme.getTextPrimary(context),
           fontWeight: FontWeight.w500,
         ),
       ),
       subtitle: Text(
         subtitle,
         style: TextStyle(
-          color: TrakFinTheme.textSecondary,
+          color: TrakFinTheme.getTextSecondary(context),
           fontSize: 12,
         ),
       ),
@@ -138,7 +138,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         border: Border(
           top: BorderSide(color: Colors.grey.shade800),
         ),
@@ -170,7 +170,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     userName,
                     style: TextStyle(
-                      color: TrakFinTheme.textPrimary,
+                      color: TrakFinTheme.getTextPrimary(context),
                       fontWeight: FontWeight.w600,
                       fontSize: 15,
                     ),
@@ -180,7 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     'Tap to sign out',
                     style: TextStyle(
-                      color: TrakFinTheme.textSecondary,
+                      color: TrakFinTheme.getTextSecondary(context),
                       fontSize: 12,
                     ),
                   ),
@@ -207,7 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -228,7 +228,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Text(
               isPrimary ? 'Select Primary Language' : 'Select Secondary Language',
               style: TextStyle(
-                color: TrakFinTheme.textPrimary,
+                color: TrakFinTheme.getTextPrimary(context),
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
               ),
@@ -237,8 +237,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (!isPrimary)
             ListTile(
               leading: Icon(Icons.cancel, color: Colors.grey.shade600),
-              title: Text('None', style: TextStyle(color: TrakFinTheme.textPrimary)),
-              subtitle: Text('Disable mixed language', style: TextStyle(color: TrakFinTheme.textSecondary, fontSize: 12)),
+              title: Text('None', style: TextStyle(color: TrakFinTheme.getTextPrimary(context))),
+              subtitle: Text('Disable mixed language', style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 12)),
               trailing: currentValue.isEmpty ? Icon(Icons.check_circle, color: TrakFinTheme.primary) : null,
               onTap: () {
                 _prefs.setSecondaryLanguage('');
@@ -267,11 +267,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   title: Text(
                     lang['name']!,
-                    style: TextStyle(color: TrakFinTheme.textPrimary),
+                    style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   ),
                   subtitle: Text(
                     lang['native']!,
-                    style: TextStyle(color: TrakFinTheme.textSecondary, fontSize: 12),
+                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 12),
                   ),
                   trailing: isSelected ? Icon(Icons.check_circle, color: TrakFinTheme.primary) : null,
                   onTap: () {
@@ -295,7 +295,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _showCurrencySelector() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -316,7 +316,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Text(
               'Select Currency',
               style: TextStyle(
-                color: TrakFinTheme.textPrimary,
+                color: TrakFinTheme.getTextPrimary(context),
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
               ),
@@ -342,11 +342,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   title: Text(
                     curr['name']!,
-                    style: TextStyle(color: TrakFinTheme.textPrimary),
+                    style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   ),
                   subtitle: Text(
                     curr['code']!,
-                    style: TextStyle(color: TrakFinTheme.textSecondary, fontSize: 12),
+                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 12),
                   ),
                   trailing: isSelected ? Icon(Icons.check_circle, color: TrakFinTheme.primary) : null,
                   onTap: () {
@@ -366,7 +366,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _showAccountsManager() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -395,7 +395,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Text(
                       'Manage Accounts',
                       style: TextStyle(
-                        color: TrakFinTheme.textPrimary,
+                        color: TrakFinTheme.getTextPrimary(context),
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                       ),
@@ -423,7 +423,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             const SizedBox(height: 16),
                             Text(
                               'No accounts added',
-                              style: TextStyle(color: TrakFinTheme.textSecondary),
+                              style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                             ),
                             const SizedBox(height: 8),
                             TextButton.icon(
@@ -467,14 +467,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: Text(
         account['name'],
         style: TextStyle(
-          color: TrakFinTheme.textPrimary,
+          color: TrakFinTheme.getTextPrimary(context),
           fontWeight: FontWeight.w500,
         ),
       ),
       subtitle: Text(
         account['type'].toString().toUpperCase(),
         style: TextStyle(
-          color: TrakFinTheme.textSecondary,
+          color: TrakFinTheme.getTextSecondary(context),
           fontSize: 12,
         ),
       ),
@@ -527,10 +527,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: TrakFinTheme.surface,
+          backgroundColor: TrakFinTheme.getSurface(context),
           title: Text(
             'Add Account',
-            style: TextStyle(color: TrakFinTheme.textPrimary),
+            style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -538,11 +538,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 TextField(
                   controller: nameController,
-                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   decoration: InputDecoration(
                     labelText: 'Account Name',
                     hintText: 'e.g., HDFC Savings',
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     hintStyle: TextStyle(color: Colors.grey.shade600),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
@@ -557,10 +557,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   value: selectedType,
-                  dropdownColor: TrakFinTheme.surface,
+                  dropdownColor: TrakFinTheme.getSurface(context),
                   decoration: InputDecoration(
                     labelText: 'Account Type',
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
                       borderRadius: BorderRadius.circular(8),
@@ -575,7 +575,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: type,
                       child: Text(
                         type.toUpperCase(),
-                        style: TextStyle(color: TrakFinTheme.textPrimary),
+                        style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                       ),
                     );
                   }).toList(),
@@ -585,12 +585,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 TextField(
                   controller: balanceController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(color: TrakFinTheme.textPrimary),
+                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
                   decoration: InputDecoration(
                     labelText: 'Current Balance',
                     prefixText: '${PreferencesService.getSymbol(_prefs.currency)} ',
                     prefixStyle: TextStyle(color: TrakFinTheme.primary),
-                    labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                     enabledBorder: OutlineInputBorder(
                       borderSide: BorderSide(color: Colors.grey.shade600),
                       borderRadius: BorderRadius.circular(8),
@@ -607,7 +607,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: Text('Cancel', style: TextStyle(color: TrakFinTheme.textSecondary)),
+              child: Text('Cancel', style: TextStyle(color: TrakFinTheme.getTextSecondary(context))),
             ),
             FilledButton(
               onPressed: () {
@@ -644,25 +644,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.surface,
+        backgroundColor: TrakFinTheme.getSurface(context),
         title: Row(
           children: [
             const Icon(Icons.logout, color: Colors.redAccent),
             const SizedBox(width: 10),
             Text(
               'Sign Out',
-              style: TextStyle(color: TrakFinTheme.textPrimary),
+              style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
             ),
           ],
         ),
         content: Text(
           'Are you sure you want to sign out? You will need to sign in again to access your account.',
-          style: TextStyle(color: TrakFinTheme.textSecondary),
+          style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.textSecondary)),
+            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.getTextSecondary(context))),
           ),
           FilledButton(
             onPressed: () async {
@@ -695,7 +695,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -718,7 +718,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   'Select Primary Payment Source',
                   style: TextStyle(
-                    color: TrakFinTheme.textPrimary,
+                    color: TrakFinTheme.getTextPrimary(context),
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                   ),
@@ -727,7 +727,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   'This will be the default source when adding expenses',
                   style: TextStyle(
-                    color: TrakFinTheme.textSecondary,
+                    color: TrakFinTheme.getTextSecondary(context),
                     fontSize: 13,
                   ),
                   textAlign: TextAlign.center,
@@ -745,7 +745,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 12),
                   Text(
                     'Add accounts first',
-                    style: TextStyle(color: TrakFinTheme.textSecondary),
+                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
                   ),
                 ],
               ),
@@ -778,7 +778,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: Text(
                       source,
                       style: TextStyle(
-                        color: TrakFinTheme.textPrimary,
+                        color: TrakFinTheme.getTextPrimary(context),
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),

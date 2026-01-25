@@ -80,7 +80,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
           Text(
             'No expenses yet',
             style: TextStyle(
-              color: TrakFinTheme.textSecondary,
+              color: TrakFinTheme.getTextSecondary(context),
               fontSize: 16,
             ),
           ),
@@ -95,7 +95,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: TrakFinTheme.surface,
+        color: TrakFinTheme.getSurface(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: hasBill ? Colors.green.withValues(alpha: 0.3) : Colors.grey.shade800,
@@ -133,7 +133,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
                       Text(
                         expense.rawText ?? 'Expense',
                         style: TextStyle(
-                          color: TrakFinTheme.textPrimary,
+                          color: TrakFinTheme.getTextPrimary(context),
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
@@ -146,7 +146,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
                           Text(
                             expense.category ?? 'General',
                             style: TextStyle(
-                              color: TrakFinTheme.textSecondary,
+                              color: TrakFinTheme.getTextSecondary(context),
                               fontSize: 12,
                             ),
                           ),
@@ -163,7 +163,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
                           Text(
                             DateFormat('MMM d, hh:mm a').format(expense.createdAt),
                             style: TextStyle(
-                              color: TrakFinTheme.textSecondary,
+                              color: TrakFinTheme.getTextSecondary(context),
                               fontSize: 12,
                             ),
                           ),
@@ -318,7 +318,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
   void _addBill(CaptureEvent expense) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: TrakFinTheme.surface,
+      backgroundColor: TrakFinTheme.getSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -340,7 +340,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
               Text(
                 'Add Bill',
                 style: TextStyle(
-                  color: TrakFinTheme.textPrimary,
+                  color: TrakFinTheme.getTextPrimary(context),
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -430,8 +430,8 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.surface,
-        title: Text('Edit Expense', style: TextStyle(color: TrakFinTheme.textPrimary)),
+        backgroundColor: TrakFinTheme.getSurface(context),
+        title: Text('Edit Expense', style: TextStyle(color: TrakFinTheme.getTextPrimary(context))),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -447,7 +447,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.textSecondary)),
+            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.getTextSecondary(context))),
           ),
           FilledButton(
             onPressed: () async {
@@ -476,10 +476,10 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
     return TextField(
       controller: controller,
       keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-      style: TextStyle(color: TrakFinTheme.textPrimary),
+      style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: TrakFinTheme.textSecondary),
+        labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
         enabledBorder: OutlineInputBorder(
           borderSide: BorderSide(color: Colors.grey.shade600),
           borderRadius: BorderRadius.circular(8),
@@ -496,27 +496,31 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.surface,
+        backgroundColor: TrakFinTheme.getSurface(context),
         title: Row(
           children: [
             const Icon(Icons.delete, color: Colors.redAccent),
             const SizedBox(width: 10),
-            Text('Delete Expense?', style: TextStyle(color: TrakFinTheme.textPrimary)),
+            Text('Delete Expense?', style: TextStyle(color: TrakFinTheme.getTextPrimary(context))),
           ],
         ),
         content: Text(
           'Are you sure you want to delete "${expense.rawText}"?',
-          style: TextStyle(color: TrakFinTheme.textSecondary),
+          style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.textSecondary)),
+            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.getTextSecondary(context))),
           ),
           FilledButton(
             onPressed: () async {
               Navigator.pop(context);
-              await _repository.deleteCapture(expense.id);
+              await _repository.deleteCapture(
+                expense.id,
+                amount: expense.amount,
+                paymentSource: expense.paymentSource,
+              );
               if (expense.syncState == SyncState.synced && expense.rawText != null) {
                 await _apiService.deleteExpense(expense.rawText!);
               }
