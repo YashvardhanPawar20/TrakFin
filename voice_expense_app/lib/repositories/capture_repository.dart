@@ -57,7 +57,7 @@ class CaptureRepository {
   }
 
   Future<List<CaptureEvent>> getPendingCaptures() async {
-    return await _isarService.getCapturesByStatus(CaptureStatus.captured);
+    return await _isarService.getPendingSyncCaptures();
   }
 
   Future<void> updateCaptureWithAiResults(int id, {String? title, double? amount, String? category, String? merchant}) async {

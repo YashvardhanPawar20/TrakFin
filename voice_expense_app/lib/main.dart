@@ -13,6 +13,11 @@ import 'services/sync_service.dart';
 import 'theme/app_theme.dart';
 import 'services/notification_service.dart';
 
+/// Global class to trigger voice capture from widget
+class WidgetTrigger {
+  static bool shouldTriggerVoice = false;
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
@@ -61,9 +66,15 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _handleWidgetLaunch(Uri? uri) {
-     if (uri != null && uri.host == 'capture') {
-       navigatorKey.currentState?.popUntil((route) => route.isFirst);
-     }
+    if (uri != null) {
+      print('🔗 Widget deep link: $uri');
+      if (uri.scheme == 'trakfin' && uri.host == 'voice') {
+        // Trigger voice capture - need to navigate and trigger mic
+        WidgetTrigger.shouldTriggerVoice = true;
+        // Navigate to home first
+        navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      }
+    }
   }
 
   // Global Key to access navigator

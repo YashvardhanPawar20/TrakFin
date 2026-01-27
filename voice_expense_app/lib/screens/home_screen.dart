@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -13,6 +14,7 @@ import '../services/api_service.dart';
 import '../services/sync_service.dart';
 import '../services/preferences_service.dart';
 import '../theme/app_theme.dart';
+import '../main.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -33,17 +35,59 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isRecording = false;
   bool _isProcessing = false;
   String _listeningText = '';
+  
+  // Sync status
+  int _pendingSyncCount = 0;
+  bool _isSyncing = false;
+  String _syncMessage = '';
+  StreamSubscription<SyncStatus>? _syncSubscription;
 
   @override
   void initState() {
     super.initState();
     _loadCaptures();
     _syncService.init();
+    
+    // Listen for sync status updates
+    _syncSubscription = _syncService.syncStatusStream.listen((status) {
+      if (mounted) {
+        setState(() {
+          _pendingSyncCount = status.pendingCount;
+          _isSyncing = status.isSyncing;
+          _syncMessage = status.message;
+        });
+        // Reload captures when sync completes
+        if (!status.isSyncing && status.pendingCount == 0) {
+          _loadCaptures();
+        }
+      }
+    });
+    
+    // Initial pending count
+    _pendingSyncCount = _syncService.pendingCount;
+    
+    // Check if coming from widget - auto trigger voice capture
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkWidgetTrigger();
+    });
+  }
+
+  void _checkWidgetTrigger() async {
+    // Check if app was opened from widget mic button
+    if (WidgetTrigger.shouldTriggerVoice && !_isRecording && !_isProcessing) {
+      WidgetTrigger.shouldTriggerVoice = false;
+      // Small delay to let UI settle
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (mounted) {
+        _handleMicPress();
+      }
+    }
   }
   
   @override
   void dispose() {
     _audioRecorder.dispose();
+    _syncSubscription?.cancel();
     super.dispose();
   }
 
@@ -296,6 +340,81 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: _handleMicPress,
                     ),
             ),
+            
+            // Sync Status Banner
+            if (_pendingSyncCount > 0 || _isSyncing)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: _isSyncing 
+                      ? TrakFinTheme.primary.withOpacity(0.15)
+                      : Colors.orange.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _isSyncing 
+                        ? TrakFinTheme.primary.withOpacity(0.3)
+                        : Colors.orange.withOpacity(0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (_isSyncing)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Icon(
+                        Icons.cloud_upload_outlined,
+                        color: Colors.orange,
+                        size: 20,
+                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _isSyncing 
+                                ? _syncMessage
+                                : '$_pendingSyncCount pending sync',
+                            style: TextStyle(
+                              color: TrakFinTheme.getTextPrimary(context),
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13,
+                            ),
+                          ),
+                          if (!_isSyncing)
+                            Text(
+                              'Tap to sync when online',
+                              style: TextStyle(
+                                color: TrakFinTheme.getTextSecondary(context),
+                                fontSize: 11,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (!_isSyncing)
+                      TextButton.icon(
+                        onPressed: () async {
+                          final synced = await _syncService.manualSync();
+                          if (synced > 0) {
+                            _loadCaptures();
+                          }
+                        },
+                        icon: const Icon(Icons.sync, size: 18),
+                        label: const Text('Sync'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: TrakFinTheme.primary,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             
             const SizedBox(height: 16),
             

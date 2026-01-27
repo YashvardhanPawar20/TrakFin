@@ -5,8 +5,8 @@ import 'dart:convert';
 class ApiService {
   // Replace with your Laptop's Local IP if testing on Phone
   // If on Simulator, 127.0.0.1 works.
-  // For physical device, use: 192.168.29.225
-  static const String baseUrl = 'http://127.0.0.1:8000'; 
+  // For physical device, use your Mac's IP
+  static const String baseUrl = 'http://192.168.29.204:8000'; 
 
   Future<Map<String, dynamic>> uploadVoice(String filePath) async {
     final uri = Uri.parse('$baseUrl/capture/voice');
@@ -37,6 +37,25 @@ class ApiService {
     } catch (e) {
       print('Error deleting from MongoDB: $e');
       return false;
+    }
+  }
+
+  /// Fetch all expenses from server (for sync on login)
+  Future<List<Map<String, dynamic>>> fetchExpenses({String? authToken}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/expenses/demo'); // Using demo for now
+      final response = await http.get(uri);
+      
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final expenses = data['expenses'] as List? ?? [];
+        print('📥 Fetched ${expenses.length} expenses from server');
+        return expenses.cast<Map<String, dynamic>>();
+      }
+      return [];
+    } catch (e) {
+      print('Error fetching expenses: $e');
+      return [];
     }
   }
 }

@@ -117,3 +117,38 @@ def delete_expense(title: str):
         return {"message": "Expense deleted", "deleted": True}
     else:
         return {"message": "Expense not found", "deleted": False}
+
+
+@app.get("/expenses")
+def get_expenses(user_id: str = Depends(verify_firebase_token)):
+    """Fetch all expenses for a user - used for syncing on new device login"""
+    from bson import ObjectId
+    
+    expenses = list(db.expenses.find({"user_id": user_id}).sort("created_at", -1))
+    
+    # Convert ObjectId to string for JSON serialization
+    for expense in expenses:
+        expense["_id"] = str(expense["_id"])
+        if "created_at" in expense:
+            expense["created_at"] = expense["created_at"].isoformat()
+        if "updated_at" in expense:
+            expense["updated_at"] = expense["updated_at"].isoformat()
+    
+    return {"expenses": expenses, "count": len(expenses)}
+
+
+@app.get("/expenses/demo")
+def get_demo_expenses():
+    """Fetch demo user expenses (for voice captures without auth)"""
+    from bson import ObjectId
+    
+    expenses = list(db.expenses.find({"user_id": "demo_user"}).sort("created_at", -1).limit(50))
+    
+    for expense in expenses:
+        expense["_id"] = str(expense["_id"])
+        if "created_at" in expense:
+            expense["created_at"] = expense["created_at"].isoformat()
+        if "updated_at" in expense:
+            expense["updated_at"] = expense["updated_at"].isoformat()
+    
+    return {"expenses": expenses, "count": len(expenses)}
