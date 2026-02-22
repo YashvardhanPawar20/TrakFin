@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TrakFin Brand Colors -->
+    <color name="trakfin_primary">#00E5A0</color>
+    <color name="trakfin_background">#0D0D1A</color>
+    <color name="trakfin_surface">#1A1A2E</color>
+    <color name="trakfin_text_primary">#FFFFFF</color>
+    <color name="trakfin_text_secondary">#80FFFFFF</color>
+    <color name="trakfin_border">#2A2A4A</color>
+    <color name="trakfin_income_green">#4CAF50</color>
+    <color name="trakfin_expense_red">#FF5252</color>
+
+    <!-- Notification Channel -->
+    <color name="notification_color">#00E5A0</color>
+	<color name="ic_launcher_background">#0D0D1A</color>
+</resources>
