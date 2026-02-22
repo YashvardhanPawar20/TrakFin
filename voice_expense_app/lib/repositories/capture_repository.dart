@@ -15,6 +15,9 @@ class CaptureRepository {
     String? audioPath, 
     String? currency,
     String? paymentSource,
+    TransactionType transactionType = TransactionType.expense,
+    String? paidBy,
+    String? relatedExpenseNote,
     bool isSynced = false,
   }) async {
     final capture = CaptureEvent()
@@ -25,26 +28,40 @@ class CaptureRepository {
       ..merchant = merchant
       ..audioPath = audioPath
       ..paymentSource = paymentSource
+      ..transactionType = transactionType
+      ..paidBy = paidBy
+      ..relatedExpenseNote = relatedExpenseNote
       ..createdAt = DateTime.now()
       ..status = amount != null ? CaptureStatus.parsed : CaptureStatus.captured
       ..syncState = isSynced ? SyncState.synced : SyncState.pending;
 
     await _isarService.saveCapture(capture);
     
-    // Deduct from account balance if amount and payment source are provided
+    // Handle balance based on transaction type
     if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
-      await _prefs.deductFromAccount(paymentSource, amount);
+      if (transactionType == TransactionType.income) {
+        // Income: Add to account balance
+        await _prefs.addToAccount(paymentSource, amount);
+      } else {
+        // Expense: Deduct from account balance
+        await _prefs.deductFromAccount(paymentSource, amount);
+      }
     }
     
     // Update Widget
     await _widgetService.updateWidgetData(capture);
   }
 
-  Future<int> savePendingCapture({required String audioPath, String? rawText, String? paymentSource}) async {
+  Future<int> savePendingCapture({
+    required String audioPath, 
+    String? rawText, 
+    String? paymentSource,
+  }) async {
     final capture = CaptureEvent()
       ..rawText = rawText ?? "Voice Capture (Pending)"
       ..audioPath = audioPath
       ..paymentSource = paymentSource
+      ..transactionType = TransactionType.expense // Default, will be updated after AI processing
       ..createdAt = DateTime.now()
       ..status = CaptureStatus.captured
       ..syncState = SyncState.pending;
@@ -60,12 +77,26 @@ class CaptureRepository {
     return await _isarService.getPendingSyncCaptures();
   }
 
-  Future<void> updateCaptureWithAiResults(int id, {String? title, double? amount, String? category, String? merchant}) async {
+  Future<void> updateCaptureWithAiResults(
+    int id, {
+    String? title, 
+    double? amount, 
+    String? category, 
+    String? merchant,
+    TransactionType? transactionType,
+    String? paidBy,
+    String? relatedNote,
+  }) async {
     await _isarService.updateCapture(id, (capture) {
       capture.rawText = title ?? capture.rawText;
       capture.amount = amount;
       capture.category = category;
       capture.merchant = merchant;
+      if (transactionType != null) {
+        capture.transactionType = transactionType;
+      }
+      capture.paidBy = paidBy;
+      capture.relatedExpenseNote = relatedNote;
       capture.status = CaptureStatus.parsed;
       capture.syncState = SyncState.synced;
     });
@@ -89,10 +120,20 @@ class CaptureRepository {
     return await _isarService.getCapture(id);
   }
 
-  Future<void> deleteCapture(int id, {double? amount, String? paymentSource}) async {
-    // Refund amount back to account if provided
+  Future<void> deleteCapture(int id, {
+    double? amount, 
+    String? paymentSource,
+    TransactionType transactionType = TransactionType.expense,
+  }) async {
+    // Reverse the balance change based on transaction type
     if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
-      await _prefs.refundToAccount(paymentSource, amount);
+      if (transactionType == TransactionType.income) {
+        // Deleting income: Remove from account (it was added before)
+        await _prefs.deductFromAccount(paymentSource, amount);
+      } else {
+        // Deleting expense: Refund to account (it was deducted before)
+        await _prefs.refundToAccount(paymentSource, amount);
+      }
     }
     
     await _isarService.deleteCapture(id);

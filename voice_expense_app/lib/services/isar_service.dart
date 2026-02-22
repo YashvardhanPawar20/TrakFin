@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:isar/isar.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/capture_event.dart';
@@ -5,6 +6,7 @@ import '../models/capture_event.dart';
 class IsarService {
   static IsarService? _instance;
   static Isar? _db;
+  static Completer<Isar>? _dbCompleter;
   
   IsarService._();
   
@@ -14,18 +16,44 @@ class IsarService {
   }
 
   Future<Isar> get db async {
+    // Check if existing instance is available and open
+    if (Isar.instanceNames.isNotEmpty) {
+      final existingInstance = Isar.getInstance();
+      if (existingInstance != null && existingInstance.isOpen) {
+        _db = existingInstance;
+        return _db!;
+      }
+    }
+    
+    // If we have a cached reference and it's open, use it
     if (_db != null && _db!.isOpen) {
       return _db!;
     }
-    _db = await _openDB();
-    return _db!;
+    
+    // If initialization is in progress, wait for it
+    if (_dbCompleter != null && !_dbCompleter!.isCompleted) {
+      return _dbCompleter!.future;
+    }
+    
+    // Start initialization
+    _dbCompleter = Completer<Isar>();
+    
+    try {
+      _db = await _openDB();
+      _dbCompleter!.complete(_db!);
+      return _db!;
+    } catch (e) {
+      _dbCompleter!.completeError(e);
+      _dbCompleter = null;
+      rethrow;
+    }
   }
 
   Future<Isar> _openDB() async {
     // Check if already open
     if (Isar.instanceNames.isNotEmpty) {
       final existingInstance = Isar.getInstance();
-      if (existingInstance != null) {
+      if (existingInstance != null && existingInstance.isOpen) {
         return existingInstance;
       }
     }

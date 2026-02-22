@@ -151,11 +151,18 @@ struct TrakFinWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: Provider()) { entry in
-            TrakFinWidgetEntryView(entry: entry)
+            if #available(iOS 17.0, *) {
+                TrakFinWidgetEntryView(entry: entry)
+                    .containerBackground(Color(red: 0.08, green: 0.08, blue: 0.08), for: .widget)
+            } else {
+                TrakFinWidgetEntryView(entry: entry)
+                    .background(Color(red: 0.08, green: 0.08, blue: 0.08))
+            }
         }
         .configurationDisplayName("TrakFin")
         .description("Quick access to add expenses by voice")
         .supportedFamilies([.systemMedium])
+        .contentMarginsDisabled()
     }
 }
 

@@ -29,17 +29,41 @@ def process_audio_file(file_path: str) -> dict:
         model = genai.GenerativeModel("gemini-2.5-flash")
         
         prompt = """
-        Listen to this audio and extract the expense details.
+        Listen to this audio and extract the transaction details.
+        This could be either an EXPENSE (money going out) or INCOME (money coming in).
+        
         Return a JSON object with:
-        - title (short summary)
-        - amount (float)
-        - category (string, e.g., Food, Travel, Bills)
-        - merchant (string)
-        - payment_source (string - extract if mentioned: Cash, Card, UPI, Bank, Wallet, etc. If not mentioned, return null)
+        - title (short summary of the transaction)
+        - amount (float - always positive)
+        - category (string, e.g., Food, Travel, Bills, Salary, Refund, etc.)
+        - merchant (string - for expenses: where the money went. For income: source if mentioned)
+        - payment_source (string - the account/method: Cash, Card, UPI, Bank name, Wallet, etc. If not mentioned, return null)
+        - transaction_type (string - either "expense" or "income")
+        - paid_by (string - for income only: who paid you. e.g., "Rahul", "Office", "Amazon Refund". For expense, return null)
+        - related_note (string - for contribution/refund tracking, e.g., "contribution for restaurant dinner". Return null if not applicable)
         - raw_text (transcription of what was said)
         
-        If you can't hear anything clearly, return amount 0.
-        For payment_source: Look for keywords like "cash", "card", "credit card", "debit card", "UPI", "GPay", "PhonePe", "Paytm", "bank", "account", etc.
+        IMPORTANT - Detect INCOME when you hear keywords like:
+        - "received", "got", "got paid"
+        - "salary", "payment from"
+        - "refund", "cashback"
+        - "contribution", "share from"
+        - "someone gave", "transferred to me"
+        - "credited", "incoming"
+        
+        Detect EXPENSE when you hear keywords like:
+        - "spent", "paid", "bought", "purchased"
+        - "at [place]", "for [item]"
+        - "bill", "cost", "charged"
+        
+        Examples:
+        - "Got 500 from Rahul in cash" → income, paid_by: "Rahul", payment_source: "Cash"
+        - "Received 1000 from office in HDFC" → income, paid_by: "Office", payment_source: "HDFC"
+        - "Rahul gave his share 800 for yesterday's dinner" → income, paid_by: "Rahul", related_note: "contribution for dinner"
+        - "Coffee at Starbucks 250" → expense
+        - "Got refund of 500 from Amazon" → income, paid_by: "Amazon Refund"
+        
+        If you can't hear anything clearly, return amount 0 and transaction_type "expense".
         """
 
         result = model.generate_content([file, prompt])
@@ -60,5 +84,8 @@ def process_audio_file(file_path: str) -> dict:
             "amount": 0.0,
             "category": "Error",
             "merchant": "Unknown",
+            "transaction_type": "expense",
+            "paid_by": None,
+            "related_note": None,
             "raw_text": str(e)
         }

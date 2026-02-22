@@ -13,8 +13,10 @@ import '../widgets/pulsing_mic_button.dart';
 import '../services/api_service.dart';
 import '../services/sync_service.dart';
 import '../services/preferences_service.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../main.dart';
+import '../widgets/welcome_tutorial.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -29,6 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final ImagePicker _picker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
   final SyncService _syncService = SyncService();
+  final NotificationService _notificationService = NotificationService();
   
   List<CaptureEvent> _captures = [];
   bool _isLoading = true;
@@ -69,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Check if coming from widget - auto trigger voice capture
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkWidgetTrigger();
+      _checkWelcomeTutorial();
     });
   }
 
@@ -80,6 +84,17 @@ class _HomeScreenState extends State<HomeScreen> {
       await Future.delayed(const Duration(milliseconds: 500));
       if (mounted) {
         _handleMicPress();
+      }
+    }
+  }
+
+  void _checkWelcomeTutorial() async {
+    final prefs = PreferencesService();
+    if (!prefs.isWelcomeTutorialShown) {
+      // Small delay to let UI settle
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (mounted) {
+        showWelcomeTutorial(context);
       }
     }
   }
@@ -175,7 +190,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? aiPaymentSource 
                 : primaryPaymentSource;
             
+            // Parse transaction type from AI
+            final transactionTypeStr = result['transaction_type'] ?? 'expense';
+            final isIncome = transactionTypeStr == 'income';
+            final transactionType = isIncome ? TransactionType.income : TransactionType.expense;
+            
             print('💳 Payment source: AI said "$aiPaymentSource", using "$effectivePaymentSource"');
+            print('📊 Transaction type: $transactionTypeStr (${isIncome ? "INCOME" : "EXPENSE"})');
             
             await _repository.saveCapture(
               result['title'] ?? result['raw_text'] ?? "Voice Capture",
@@ -185,11 +206,25 @@ class _HomeScreenState extends State<HomeScreen> {
               audioPath: path,
               currency: currency,
               paymentSource: effectivePaymentSource,
+              transactionType: transactionType,
+              paidBy: result['paid_by'],
+              relatedExpenseNote: result['related_note'],
               isSynced: isSynced,
             );
             
             await _loadCaptures();
-            _showSuccessFeedback(result);
+            _showSuccessFeedback(result, isIncome: isIncome);
+            
+            // Trigger notification for high-value transactions
+            final amount = result['amount'] != null ? (result['amount'] as num).toDouble() : null;
+            if (amount != null && amount > 0) {
+              await _notificationService.showExpenseNotification(
+                title: result['title'] ?? result['raw_text'] ?? (isIncome ? 'Income' : 'Expense'),
+                amount: amount,
+                category: result['category'] ?? 'General',
+                merchant: result['merchant'],
+              );
+            }
             
           } catch (e) {
             print('❌ API Error: $e');
@@ -236,30 +271,41 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  void _showSuccessFeedback(Map<String, dynamic> result) {
+  void _showSuccessFeedback(Map<String, dynamic> result, {bool isIncome = false}) {
     if (!mounted) return;
     
     final amount = result['amount'];
-    final category = result['category'] ?? 'Expense';
+    final category = result['category'] ?? (isIncome ? 'Income' : 'Expense');
     final currency = PreferencesService.getSymbol(PreferencesService().currency);
+    final paidBy = result['paid_by'];
+    
+    String message;
+    if (amount != null) {
+      if (isIncome) {
+        message = paidBy != null 
+            ? '+$currency${(amount as num).toStringAsFixed(0)} from $paidBy received!'
+            : '+$currency${(amount as num).toStringAsFixed(0)} received!';
+      } else {
+        message = '$category: $currency${(amount as num).toStringAsFixed(0)} saved!';
+      }
+    } else {
+      message = 'Capture saved!';
+    }
     
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle, color: Colors.white),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                amount != null 
-                    ? '$category: $currency${(amount as num).toStringAsFixed(0)} saved!'
-                    : 'Capture saved!',
-              ),
+            Icon(
+              isIncome ? Icons.arrow_downward : Icons.check_circle, 
+              color: Colors.white,
             ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(message)),
           ],
         ),
-        backgroundColor: Colors.green.shade700,
+        backgroundColor: isIncome ? Colors.teal.shade700 : Colors.green.shade700,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -282,6 +328,15 @@ class _HomeScreenState extends State<HomeScreen> {
         return Icons.medical_services;
       case 'stationery':
         return Icons.edit_note;
+      // Income categories
+      case 'salary':
+        return Icons.payments;
+      case 'refund':
+        return Icons.replay;
+      case 'contribution':
+        return Icons.group;
+      case 'cashback':
+        return Icons.currency_exchange;
       default:
         return Icons.receipt_long;
     }
@@ -678,6 +733,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildExpenseCard(CaptureEvent capture, String currencySymbol) {
     final isSynced = capture.syncState == SyncState.synced;
+    final isIncome = capture.isIncome;
+    
+    // Different colors for income vs expense
+    final accentColor = isIncome ? Colors.green : TrakFinTheme.primary;
     
     return GestureDetector(
       onTap: () => _showExpenseActions(capture),
@@ -688,7 +747,7 @@ class _HomeScreenState extends State<HomeScreen> {
           color: TrakFinTheme.getSurface(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: TrakFinTheme.primary.withValues(alpha: 0.2),
+            color: accentColor.withValues(alpha: 0.3),
             width: 1,
           ),
         ),
@@ -699,12 +758,12 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: TrakFinTheme.primary.withValues(alpha: 0.15),
+                color: accentColor.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                _getCategoryIcon(capture.category),
-                color: TrakFinTheme.primary,
+                isIncome ? Icons.arrow_downward : _getCategoryIcon(capture.category),
+                color: accentColor,
                 size: 22,
               ),
             ),
@@ -716,19 +775,40 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    capture.rawText ?? 'Voice Capture',
-                    style: TextStyle(
-                      color: TrakFinTheme.getTextPrimary(context),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // Title with optional "from X" for income
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          capture.rawText ?? 'Voice Capture',
+                          style: TextStyle(
+                            color: TrakFinTheme.getTextPrimary(context),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
+                      // Show "from X" for income
+                      if (isIncome && capture.paidBy != null) ...[
+                        Icon(Icons.person_outline, size: 12, color: Colors.green.shade400),
+                        const SizedBox(width: 2),
+                        Text(
+                          capture.paidBy!,
+                          style: TextStyle(
+                            color: Colors.green.shade400,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Text(
                         _formatTime(capture.createdAt),
                         style: TextStyle(
@@ -760,12 +840,12 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             
-            // Amount
+            // Amount with + for income, - for expense
             if (capture.amount != null)
               Text(
-                '$currencySymbol${capture.amount!.toStringAsFixed(0)}',
+                '${isIncome ? '+' : '-'}$currencySymbol${capture.amount!.toStringAsFixed(0)}',
                 style: TextStyle(
-                  color: TrakFinTheme.primary,
+                  color: isIncome ? Colors.green : TrakFinTheme.primary,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -1088,11 +1168,12 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () async {
               Navigator.pop(context);
               
-              // Delete from local database and refund to account
+              // Delete from local database and reverse balance change
               await _repository.deleteCapture(
                 capture.id,
                 amount: capture.amount,
                 paymentSource: capture.paymentSource,
+                transactionType: capture.transactionType,
               );
               
               // Also delete from MongoDB (if synced)
@@ -1103,8 +1184,8 @@ class _HomeScreenState extends State<HomeScreen> {
               _loadCaptures();
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Expense deleted'),
+                  SnackBar(
+                    content: Text(capture.isIncome ? 'Income deleted' : 'Expense deleted'),
                     backgroundColor: Colors.redAccent,
                   ),
                 );

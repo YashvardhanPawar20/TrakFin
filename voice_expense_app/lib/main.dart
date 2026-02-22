@@ -108,26 +108,28 @@ class _MyAppState extends State<MyApp> {
   }
 
   Widget _buildHome() {
-    // Show onboarding if not complete
-    if (_onboardingComplete == false) {
-      return OnboardingScreen(
-        onComplete: () {
-          setState(() {
-            _onboardingComplete = true;
-          });
-        },
-      );
-    }
-
-    // After onboarding, show auth or main app
+    // First: Check if user is authenticated
     return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
-        if (_isDevBypass || snapshot.hasData) {
-          return const MainLayout();
+        // If not logged in and not bypassed, show auth screen
+        if (!_isDevBypass && !snapshot.hasData) {
+          return AuthScreen(onBypass: () => setState(() => _isDevBypass = true));
         }
-        // Pass the bypass callback to AuthScreen
-        return AuthScreen(onBypass: () => setState(() => _isDevBypass = true));
+        
+        // User is logged in (or bypassed), check onboarding
+        if (_onboardingComplete == false) {
+          return OnboardingScreen(
+            onComplete: () {
+              setState(() {
+                _onboardingComplete = true;
+              });
+            },
+          );
+        }
+        
+        // All complete, show main app
+        return const MainLayout();
       },
     );
   }

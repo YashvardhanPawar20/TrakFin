@@ -6,7 +6,7 @@ class ApiService {
   // Replace with your Laptop's Local IP if testing on Phone
   // If on Simulator, 127.0.0.1 works.
   // For physical device, use your Mac's IP
-  static const String baseUrl = 'http://192.168.29.204:8000'; 
+  static const String baseUrl = 'http://127.0.0.1:8000'; 
 
   Future<Map<String, dynamic>> uploadVoice(String filePath) async {
     final uri = Uri.parse('$baseUrl/capture/voice');

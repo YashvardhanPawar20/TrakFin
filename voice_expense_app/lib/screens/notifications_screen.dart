@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme/app_theme.dart';
 import '../services/preferences_service.dart';
+import '../services/notification_service.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -351,31 +352,83 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Widget _buildTestNotificationButton() {
-    return GestureDetector(
-      onTap: _showBillReminderDialog,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          color: TrakFinTheme.getSurface(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: TrakFinTheme.primary.withValues(alpha: 0.5)),
-        ),
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.play_arrow, color: TrakFinTheme.primary),
-            const SizedBox(width: 8),
-            Text(
-              'Test Bill Reminder',
-              style: TextStyle(
-                color: TrakFinTheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
+    return Column(
+      children: [
+        // Immediate Notification Test
+        GestureDetector(
+          onTap: () async {
+            final notificationService = NotificationService();
+            await notificationService.showExpenseNotification(
+              title: 'Test Expense',
+              amount: 1000,
+              category: 'Food',
+              merchant: 'Test Restaurant',
+              forceShow: true,
+            );
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: const Text('Test notification sent! Check your notification center.'),
+                  backgroundColor: Colors.green.shade700,
+                ),
+              );
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              color: TrakFinTheme.getSurface(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: TrakFinTheme.primary.withValues(alpha: 0.5)),
             ),
-          ],
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.notifications_active, color: TrakFinTheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Test Push Notification',
+                  style: TextStyle(
+                    color: TrakFinTheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      ),
+        
+        const SizedBox(height: 12),
+        
+        // Bill Reminder Dialog Test  
+        GestureDetector(
+          onTap: _showBillReminderDialog,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              color: TrakFinTheme.getSurface(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+            ),
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.receipt_long, color: Colors.orange),
+                const SizedBox(width: 8),
+                Text(
+                  'Preview Bill Reminder Dialog',
+                  style: TextStyle(
+                    color: Colors.orange,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

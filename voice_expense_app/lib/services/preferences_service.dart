@@ -17,6 +17,7 @@ class PreferencesService extends ChangeNotifier {
   static const String _monthlyBudgetKey = 'monthly_budget';
   static const String _weeklyBudgetKey = 'weekly_budget';
   static const String _primaryPaymentSourceKey = 'primary_payment_source';
+  static const String _welcomeTutorialShownKey = 'welcome_tutorial_shown';
   
   static final PreferencesService _instance = PreferencesService._internal();
   factory PreferencesService() => _instance;
@@ -57,6 +58,13 @@ class PreferencesService extends ChangeNotifier {
   
   Future<void> setOnboardingComplete(bool complete) async {
     await _prefs?.setBool(_onboardingCompleteKey, complete);
+  }
+
+  // Welcome Tutorial
+  bool get isWelcomeTutorialShown => _prefs?.getBool(_welcomeTutorialShownKey) ?? false;
+  
+  Future<void> setWelcomeTutorialShown(bool shown) async {
+    await _prefs?.setBool(_welcomeTutorialShownKey, shown);
   }
 
   // Theme Mode
@@ -201,6 +209,44 @@ class PreferencesService extends ChangeNotifier {
     
     return false;
   }
+
+  /// Add income amount to an account (for received payments, salary, etc.)
+  Future<bool> addToAccount(String accountName, double amount) async {
+    if (amount <= 0) return false;
+    
+    final currentAccounts = accounts;
+    
+    // Find account by name (case-insensitive)
+    final index = currentAccounts.indexWhere(
+      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
+    );
+    
+    if (index != -1) {
+      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
+      currentAccounts[index]['balance'] = currentBalance + amount;
+      await saveAccounts(currentAccounts);
+      print('💵 Added income $amount to ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
+      return true;
+    }
+    
+    // If account name is "Cash" but there's no Cash account, try to find by type
+    if (accountName.toLowerCase() == 'cash') {
+      final cashIndex = currentAccounts.indexWhere(
+        (acc) => (acc['type'] as String).toLowerCase() == 'cash'
+      );
+      if (cashIndex != -1) {
+        final currentBalance = (currentAccounts[cashIndex]['balance'] as num).toDouble();
+        currentAccounts[cashIndex]['balance'] = currentBalance + amount;
+        await saveAccounts(currentAccounts);
+        print('💵 Added income $amount to Cash account, new balance: ${currentAccounts[cashIndex]['balance']}');
+        return true;
+      }
+    }
+    
+    print('⚠️ Account "$accountName" not found for income addition');
+    return false;
+  }
+
 
   // Notification Settings
   bool get notificationsEnabled => _prefs?.getBool(_notificationsEnabledKey) ?? false;

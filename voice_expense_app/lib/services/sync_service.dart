@@ -5,6 +5,7 @@ import '../models/capture_event.dart';
 import 'api_service.dart';
 import 'isar_service.dart';
 import 'preferences_service.dart';
+import 'notification_service.dart';
 
 class SyncService {
   static final SyncService _instance = SyncService._internal();
@@ -16,6 +17,7 @@ class SyncService {
   final Connectivity _connectivity = Connectivity();
   final IsarService _isarService = IsarService();
   final PreferencesService _prefs = PreferencesService();
+  final NotificationService _notificationService = NotificationService();
   
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _isSyncing = false;
@@ -112,6 +114,11 @@ class SyncService {
             final amount = result['amount'] != null ? (result['amount'] as num).toDouble() : null;
             final paymentSource = capture.paymentSource ?? _prefs.primaryPaymentSource;
             
+            // Parse transaction type from API
+            final transactionTypeStr = result['transaction_type'] ?? 'expense';
+            final isIncome = transactionTypeStr == 'income';
+            final transactionType = isIncome ? TransactionType.income : TransactionType.expense;
+            
             // Update capture with AI results
             await _repository.updateCaptureWithAiResults(
               capture.id,
@@ -119,15 +126,34 @@ class SyncService {
               amount: amount,
               category: result['category'],
               merchant: result['merchant'],
+              transactionType: transactionType,
+              paidBy: result['paid_by'],
+              relatedNote: result['related_note'],
             );
             
-            // Deduct from account if amount present
+            // Handle balance based on transaction type
             if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
-              await _prefs.deductFromAccount(paymentSource, amount);
+              if (isIncome) {
+                await _prefs.addToAccount(paymentSource, amount);
+                print('💵 Income added: $amount to $paymentSource');
+              } else {
+                await _prefs.deductFromAccount(paymentSource, amount);
+                print('💸 Expense deducted: $amount from $paymentSource');
+              }
             }
             
             syncedCount++;
-            print('✅ Synced capture ${capture.id}');
+            print('✅ Synced capture ${capture.id} (${isIncome ? "income" : "expense"})');
+            
+            // Trigger notification for synced transaction
+            if (amount != null && amount > 0) {
+              await _notificationService.showExpenseNotification(
+                title: result['title'] ?? capture.rawText ?? (isIncome ? 'Income' : 'Expense'),
+                amount: amount,
+                category: result['category'] ?? 'General',
+                merchant: result['merchant'],
+              );
+            }
           } catch (e) {
             print('❌ Failed to sync capture ${capture.id}: $e');
             // Mark as failed for retry later
