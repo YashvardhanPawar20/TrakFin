@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz;
@@ -64,7 +65,7 @@ class NotificationService {
   
   void _onNotificationTapped(NotificationResponse response) {
     // Handle notification tap - could navigate to specific expense
-    print('Notification tapped: ${response.payload}');
+    debugPrint('Notification tapped: ${response.payload}');
   }
   
   /// Show immediate notification for a new expense
@@ -84,19 +85,19 @@ class NotificationService {
     if (!forceShow) {
       // Check if notifications are enabled
       if (!prefs.notificationsEnabled) {
-        print('📵 Notifications disabled');
+        debugPrint('📵 Notifications disabled');
         return;
       }
       
       // Check if expense exceeds threshold
       final threshold = prefs.billThresholdAmount;
       if (amount < threshold) {
-        print('💰 Expense $amount below threshold $threshold, no notification');
+        debugPrint('💰 Expense $amount below threshold $threshold, no notification');
         return;
       }
     }
     
-    print('🔔 Showing expense notification: $title - $currencySymbol$amount');
+    debugPrint('🔔 Showing expense notification: $title - $currencySymbol$amount');
     
     // Create notification details for both platforms
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
@@ -110,8 +111,6 @@ class NotificationService {
       playSound: true,
       // Show on lock screen
       visibility: NotificationVisibility.public,
-      // Full screen intent for important notifications
-      fullScreenIntent: true,
     );
     
     const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
@@ -154,7 +153,7 @@ class NotificationService {
     final delayMinutes = prefs.billReminderDelayMinutes;
     final currencySymbol = PreferencesService.getSymbol(prefs.currency);
     
-    print('📅 Scheduling bill reminder for $expenseTitle in $delayMinutes minutes');
+    debugPrint('📅 Scheduling bill reminder for $expenseTitle in $delayMinutes minutes');
     
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
       'bill_reminders',
@@ -183,7 +182,7 @@ class NotificationService {
       'Don\'t forget to attach the bill for "$expenseTitle" ($currencySymbol${amount.toStringAsFixed(0)})',
       tz.TZDateTime.now(tz.local).add(Duration(minutes: delayMinutes)),
       notificationDetails,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       payload: 'bill_reminder_$captureId',
     );
   }
@@ -216,21 +215,31 @@ class NotificationService {
           presentSound: true,
         ),
       ),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
   }
 
   tz.TZDateTime _nextInstanceOf8PM() {
-    final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-    tz.TZDateTime scheduledDate =
-        tz.TZDateTime(tz.local, now.year, now.month, now.day, 20);
-    if (scheduledDate.isBefore(now)) {
-      scheduledDate = scheduledDate.add(const Duration(days: 1));
+    // From the phone's own clock: tz.local is UTC unless it is configured.
+    final now = DateTime.now();
+    var next = DateTime(now.year, now.month, now.day, 20);
+    if (!next.isAfter(now)) {
+      next = DateTime(now.year, now.month, now.day + 1, 20);
     }
-    return scheduledDate;
+    return tz.TZDateTime.from(next, tz.local);
   }
-  
+
+  /// Match the daily reminder to the current setting.
+  Future<void> refreshSchedule() async {
+    if (PreferencesService().notificationsEnabled) {
+      await _requestPermissions();
+      await scheduleDailyReminder();
+    } else {
+      await flutterLocalNotificationsPlugin.cancelAll();
+    }
+  }
+
   /// Test notification - for debugging
   Future<void> showTestNotification() async {
     await showExpenseNotification(

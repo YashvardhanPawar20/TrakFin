@@ -1,145 +1,163 @@
+import 'package:uuid/uuid.dart';
+
 import '../models/capture_event.dart';
 import '../services/isar_service.dart';
-import '../services/widget_service.dart';
 import '../services/preferences_service.dart';
+import '../services/widget_service.dart';
 
 class CaptureRepository {
-  final IsarService _isarService = IsarService();
-  final WidgetService _widgetService = WidgetService();
+  final IsarService _isar = IsarService();
+  final WidgetService _widget = WidgetService();
   final PreferencesService _prefs = PreferencesService();
 
-  Future<void> saveCapture(String text, {
-    double? amount, 
-    String? category, 
-    String? merchant, 
-    String? audioPath, 
-    String? currency,
-    String? paymentSource,
-    TransactionType transactionType = TransactionType.expense,
-    String? paidBy,
-    String? relatedExpenseNote,
-    bool isSynced = false,
-  }) async {
-    final capture = CaptureEvent()
-      ..rawText = text
-      ..amount = amount
-      ..currency = currency
-      ..category = category
-      ..merchant = merchant
-      ..audioPath = audioPath
-      ..paymentSource = paymentSource
-      ..transactionType = transactionType
-      ..paidBy = paidBy
-      ..relatedExpenseNote = relatedExpenseNote
-      ..createdAt = DateTime.now()
-      ..status = amount != null ? CaptureStatus.parsed : CaptureStatus.captured
-      ..syncState = isSynced ? SyncState.synced : SyncState.pending;
+  static Future<void> _queue = Future.value();
 
-    await _isarService.saveCapture(capture);
-    
-    // Handle balance based on transaction type
-    if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
-      if (transactionType == TransactionType.income) {
-        // Income: Add to account balance
-        await _prefs.addToAccount(paymentSource, amount);
-      } else {
-        // Expense: Deduct from account balance
-        await _prefs.deductFromAccount(paymentSource, amount);
-      }
-    }
-    
-    // Update Widget
-    await _widgetService.updateWidgetData(capture);
+  /// Run changes one at a time: each reads a balance and writes it back, so
+  /// two at once could lose an update or count an entry twice.
+  static Future<T> serialized<T>(Future<T> Function() change) {
+    final result = _queue.then((_) => change());
+    _queue = result.then<void>((_) {}, onError: (_) {});
+    return result;
   }
 
-  Future<int> savePendingCapture({
-    required String audioPath, 
-    String? rawText, 
-    String? paymentSource,
-  }) async {
+  /// All entries, newest first, again after every change.
+  Stream<List<CaptureEvent>> watch() => _isar.watchCaptures();
+
+  Future<CaptureEvent?> getCapture(int id) => _isar.getCapture(id);
+
+  /// Save an entry typed in by hand.
+  Future<CaptureEvent> saveManual({
+    required String title,
+    required double amount,
+    required String category,
+    required String paymentSource,
+  }) => serialized(() async {
     final capture = CaptureEvent()
-      ..rawText = rawText ?? "Voice Capture (Pending)"
-      ..audioPath = audioPath
+      ..remoteId = const Uuid().v4()
+      ..rawText = title
+      ..amount = amount
+      ..category = category
+      ..currency = _prefs.currency
       ..paymentSource = paymentSource
-      ..transactionType = TransactionType.expense // Default, will be updated after AI processing
+      ..createdAt = DateTime.now()
+      ..status = CaptureStatus.parsed
+      ..syncState = SyncState.pending;
+    await _applyBalance(capture);
+    capture.id = await _isar.saveCapture(capture);
+    await _widget.updateWidgetData(capture);
+    return capture;
+  });
+
+  /// Save a recording before anything else happens, so it can't be lost.
+  Future<CaptureEvent> saveRecording(String audioPath) async {
+    final capture = CaptureEvent()
+      ..remoteId = const Uuid().v4()
+      ..rawText = 'Voice note'
+      ..audioPath = audioPath
+      ..currency = _prefs.currency
+      ..paymentSource = _prefs.primaryPaymentSource
       ..createdAt = DateTime.now()
       ..status = CaptureStatus.captured
       ..syncState = SyncState.pending;
-
-    return await _isarService.saveCapture(capture);
+    capture.id = await _isar.saveCapture(capture);
+    return capture;
   }
 
-  Future<List<CaptureEvent>> getRecentCaptures() async {
-    return await _isarService.getAllCaptures();
-  }
+  /// Fill in a recording from the AI's answer. Returns the updated entry, or
+  /// null if it was deleted while the upload was running.
+  Future<CaptureEvent?> applyTranscription(
+    int id,
+    Map<String, dynamic> result,
+  ) => serialized(() async {
+    final capture = await _isar.getCapture(id);
+    if (capture == null || capture.isDeleted) return null;
+    if (!capture.needsTranscription) return capture;
 
-  Future<List<CaptureEvent>> getPendingCaptures() async {
-    return await _isarService.getPendingSyncCaptures();
-  }
-
-  Future<void> updateCaptureWithAiResults(
-    int id, {
-    String? title, 
-    double? amount, 
-    String? category, 
-    String? merchant,
-    TransactionType? transactionType,
-    String? paidBy,
-    String? relatedNote,
-  }) async {
-    await _isarService.updateCapture(id, (capture) {
-      capture.rawText = title ?? capture.rawText;
-      capture.amount = amount;
-      capture.category = category;
-      capture.merchant = merchant;
-      if (transactionType != null) {
-        capture.transactionType = transactionType;
-      }
-      capture.paidBy = paidBy;
-      capture.relatedExpenseNote = relatedNote;
-      capture.status = CaptureStatus.parsed;
-      capture.syncState = SyncState.synced;
-    });
-  }
-
-  Future<void> markCaptureSyncFailed(int id) async {
-    await _isarService.updateCapture(id, (capture) {
-      capture.syncState = SyncState.failed;
-    });
-  }
-
-  Future<void> updateCapture(int id, {String? title, double? amount, String? category}) async {
-    await _isarService.updateCapture(id, (capture) {
-      if (title != null) capture.rawText = title;
-      if (amount != null) capture.amount = amount;
-      if (category != null) capture.category = category;
-    });
-  }
-
-  Future<CaptureEvent?> getCapture(int id) async {
-    return await _isarService.getCapture(id);
-  }
-
-  Future<void> deleteCapture(int id, {
-    double? amount, 
-    String? paymentSource,
-    TransactionType transactionType = TransactionType.expense,
-  }) async {
-    // Reverse the balance change based on transaction type
-    if (amount != null && amount > 0 && paymentSource != null && paymentSource.isNotEmpty) {
-      if (transactionType == TransactionType.income) {
-        // Deleting income: Remove from account (it was added before)
-        await _prefs.deductFromAccount(paymentSource, amount);
-      } else {
-        // Deleting expense: Refund to account (it was deducted before)
-        await _prefs.refundToAccount(paymentSource, amount);
-      }
+    final spokenSource = result['payment_source'] as String?;
+    capture
+      ..rawText = result['title'] ?? result['raw_text'] ?? capture.rawText
+      ..amount = (result['amount'] as num?)?.toDouble()
+      ..category = result['category']
+      ..merchant = result['merchant']
+      ..transactionType = result['transaction_type'] == 'income'
+          ? TransactionType.income
+          : TransactionType.expense
+      ..paidBy = result['paid_by']
+      ..relatedExpenseNote = result['related_note']
+      ..status = CaptureStatus.parsed
+      ..syncState = SyncState.synced;
+    if (spokenSource != null && spokenSource.isNotEmpty) {
+      capture.paymentSource =
+          _prefs.resolveAccount(spokenSource) ?? spokenSource;
     }
-    
-    await _isarService.deleteCapture(id);
+    // The server only knows what was said; tell it the account actually used.
+    if (capture.paymentSource != spokenSource) {
+      capture.syncState = SyncState.pending;
+    }
+    await _applyBalance(capture);
+    await _isar.saveCapture(capture);
+    await _widget.updateWidgetData(capture);
+    return capture;
+  });
+
+  Future<void> updateCapture(
+    int id, {
+    String? title,
+    double? amount,
+    String? category,
+  }) => serialized(() async {
+    final capture = await _isar.getCapture(id);
+    if (capture == null) return;
+    await _reverseBalance(capture);
+    capture
+      ..rawText = title ?? capture.rawText
+      ..amount = amount ?? capture.amount
+      ..category = category ?? capture.category
+      ..remoteId ??= const Uuid().v4()
+      ..syncState = SyncState.pending;
+    // Typing the amount in settles a recording the AI never got to.
+    if (amount != null) capture.status = CaptureStatus.parsed;
+    await _applyBalance(capture);
+    await _isar.saveCapture(capture);
+  });
+
+  /// Hide the entry now; the sync service removes it from the server.
+  Future<void> deleteCapture(int id) => serialized(() async {
+    final capture = await _isar.getCapture(id);
+    if (capture == null || capture.isDeleted) return;
+    await _reverseBalance(capture);
+    if (capture.remoteId == null) return _isar.deleteCapture(id);
+    capture
+      ..isDeleted = true
+      ..syncState = SyncState.pending;
+    await _isar.saveCapture(capture);
+  });
+
+  /// Remove an entry the server says is already gone.
+  Future<void> dropCapture(int id) => serialized(() async {
+    final capture = await _isar.getCapture(id);
+    if (capture == null) return;
+    await _reverseBalance(capture);
+    await _isar.deleteCapture(id);
+  });
+
+  Future<void> attachBill(int captureId, String imagePath) =>
+      _isar.attachBill(captureId, imagePath);
+
+  double _signed(CaptureEvent c) =>
+      c.isIncome ? (c.amount ?? 0) : -(c.amount ?? 0);
+
+  Future<void> _applyBalance(CaptureEvent capture) async {
+    final account = _prefs.resolveAccount(capture.paymentSource);
+    if (account == null || _signed(capture) == 0) return;
+    await _prefs.adjustBalance(account, _signed(capture));
+    capture.balanceAccount = account;
   }
 
-  Future<void> attachBill(int captureId, String imagePath) async {
-    await _isarService.attachBill(captureId, imagePath);
+  Future<void> _reverseBalance(CaptureEvent capture) async {
+    final account = capture.balanceAccount;
+    if (account == null) return;
+    await _prefs.adjustBalance(account, -_signed(capture));
+    capture.balanceAccount = null;
   }
 }

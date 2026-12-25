@@ -1,0 +1,83 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:voice_expense_app/models/spending.dart';
+import 'package:voice_expense_app/services/preferences_service.dart';
+
+import 'support.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 23, 15); // a Wednesday
+  late PreferencesService prefs;
+
+  setUp(() async => prefs = await preparePrefs());
+
+  test('income never counts as spending', () {
+    final all = [
+      entry('Lunch', 200, at: now),
+      entry('Salary', 50000, at: now, income: true, category: 'Salary'),
+    ];
+    expect(all.spent, 200);
+    expect(all.received, 50000);
+    expect(all.spentBy((e) => e.category!).map((e) => e.key), ['Food']);
+    expect(all.spentByDay().values, [200]);
+  });
+
+  test('money uses the grouping of its currency', () async {
+    expect(money(124000), '₹1,24,000');
+    expect(money(-99.5), '-₹99.50');
+    await prefs.setCurrency('USD');
+    expect(money(124000), r'$124,000');
+  });
+
+  test('a streak survives until the day is over, and breaks on a gap', () {
+    final yesterday = entry('a', 1, at: addDays(now, -1));
+    final before = entry('b', 1, at: addDays(now, -2));
+    final old = entry('c', 1, at: addDays(now, -4));
+    expect([yesterday, before, old].streak(now), 2);
+    expect([entry('d', 1, at: now), yesterday, before].streak(now), 3);
+    expect([old].streak(now), 0);
+  });
+
+  test('the allowance spreads what is left of the week', () {
+    String line(double today) => encouragement(
+          [entry('Mon', 200, at: DateTime(2026, 12, 21)), entry('x', today, at: now)],
+          now,
+          weeklyBudget: 1200,
+          monthlyBudget: 0,
+        );
+    // 1000 left over Wed to Sun is 200 a day.
+    expect(line(50), startsWith('₹150 left for today'));
+    expect(line(260), startsWith("Past today's share"));
+  });
+
+  group('accounts', () {
+    setUp(() async {
+      await prefs.addAccount('HDFC Savings', 'bank', 1000);
+      await prefs.addAccount('Wallet cash', 'cash', 100);
+    });
+
+    test('a spoken name finds its account', () {
+      expect(prefs.resolveAccount('hdfc'), 'HDFC Savings');
+      expect(prefs.resolveAccount('Cash'), 'Wallet cash');
+      expect(prefs.resolveAccount('ICICI'), isNull);
+      expect(prefs.resolveAccount(null), isNull);
+    });
+
+    test('an ambiguous name changes no balance', () async {
+      await prefs.addAccount('HDFC Credit', 'credit', 0);
+      expect(prefs.resolveAccount('hdfc'), isNull);
+    });
+
+    test('settings survive a move to a new phone', () async {
+      await prefs.setWeeklyBudget(3000);
+      await prefs.setBillReminderDelayMinutes(30);
+      final saved = prefs.exportProfile();
+      await prefs.clearProfile();
+      expect(prefs.accounts, isEmpty);
+      await prefs.importProfile(saved);
+      expect(prefs.accounts.length, 2);
+      expect(prefs.weeklyBudget, 3000);
+      expect(prefs.billReminderDelayMinutes, 30);
+      expect(prefs.isProfileDirty, isFalse);
+    });
+  });
+}

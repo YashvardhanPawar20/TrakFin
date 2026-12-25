@@ -58,6 +58,7 @@ class PreferencesService extends ChangeNotifier {
   
   Future<void> setOnboardingComplete(bool complete) async {
     await _prefs?.setBool(_onboardingCompleteKey, complete);
+    notifyListeners();
   }
 
   // Welcome Tutorial
@@ -152,101 +153,103 @@ class PreferencesService extends ChangeNotifier {
     }
   }
 
-  /// Deduct an expense amount from the matching account by name
-  /// Returns true if deduction was successful, false otherwise
-  Future<bool> deductFromAccount(String accountName, double amount) async {
-    if (amount <= 0) return false;
-    
-    final currentAccounts = accounts;
-    
-    // Find account by name (case-insensitive)
-    final index = currentAccounts.indexWhere(
-      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
-    );
-    
-    if (index != -1) {
-      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
-      currentAccounts[index]['balance'] = currentBalance - amount;
-      await saveAccounts(currentAccounts);
-      print('💰 Deducted $amount from ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
-      return true;
+  /// The account a spoken or typed name refers to: an exact match first, then
+  /// a single partial one ("HDFC" for "HDFC Savings"), then any cash account.
+  String? resolveAccount(String? name) {
+    final wanted = name?.trim().toLowerCase() ?? '';
+    if (wanted.isEmpty) return null;
+    final names = accounts.map((a) => a['name'] as String).toList();
+
+    for (final n in names) {
+      if (n.trim().toLowerCase() == wanted) return n;
     }
-    
-    // If account name is "Cash" but there's no Cash account, try to find by type
-    if (accountName.toLowerCase() == 'cash') {
-      final cashIndex = currentAccounts.indexWhere(
-        (acc) => (acc['type'] as String).toLowerCase() == 'cash'
-      );
-      if (cashIndex != -1) {
-        final currentBalance = (currentAccounts[cashIndex]['balance'] as num).toDouble();
-        currentAccounts[cashIndex]['balance'] = currentBalance - amount;
-        await saveAccounts(currentAccounts);
-        print('💰 Deducted $amount from Cash account, new balance: ${currentAccounts[cashIndex]['balance']}');
-        return true;
+    final partial = names.where((n) {
+      final candidate = n.trim().toLowerCase();
+      return candidate.isNotEmpty &&
+          (candidate.contains(wanted) || wanted.contains(candidate));
+    }).toList();
+    if (partial.length == 1) return partial.single;
+
+    if (wanted == 'cash') {
+      for (final a in accounts) {
+        if ((a['type'] as String).toLowerCase() == 'cash') {
+          return a['name'] as String;
+        }
       }
     }
-    
-    print('⚠️ Account "$accountName" not found for deduction');
-    return false;
+    return null;
   }
 
-  /// Add back an expense amount to an account (for expense deletion)
-  Future<bool> refundToAccount(String accountName, double amount) async {
-    if (amount <= 0) return false;
-    
-    final currentAccounts = accounts;
-    final index = currentAccounts.indexWhere(
-      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
-    );
-    
-    if (index != -1) {
-      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
-      currentAccounts[index]['balance'] = currentBalance + amount;
-      await saveAccounts(currentAccounts);
-      print('💰 Refunded $amount to ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
-      return true;
-    }
-    
-    return false;
+  /// Add [delta] (negative to spend) to the account called exactly [name].
+  Future<void> adjustBalance(String name, double delta) async {
+    final current = accounts;
+    final index = current.indexWhere((a) => a['name'] == name);
+    if (index == -1 || delta == 0) return;
+    current[index]['balance'] =
+        (current[index]['balance'] as num).toDouble() + delta;
+    await saveAccounts(current);
   }
 
-  /// Add income amount to an account (for received payments, salary, etc.)
-  Future<bool> addToAccount(String accountName, double amount) async {
-    if (amount <= 0) return false;
-    
-    final currentAccounts = accounts;
-    
-    // Find account by name (case-insensitive)
-    final index = currentAccounts.indexWhere(
-      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
-    );
-    
-    if (index != -1) {
-      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
-      currentAccounts[index]['balance'] = currentBalance + amount;
-      await saveAccounts(currentAccounts);
-      print('💵 Added income $amount to ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
-      return true;
-    }
-    
-    // If account name is "Cash" but there's no Cash account, try to find by type
-    if (accountName.toLowerCase() == 'cash') {
-      final cashIndex = currentAccounts.indexWhere(
-        (acc) => (acc['type'] as String).toLowerCase() == 'cash'
-      );
-      if (cashIndex != -1) {
-        final currentBalance = (currentAccounts[cashIndex]['balance'] as num).toDouble();
-        currentAccounts[cashIndex]['balance'] = currentBalance + amount;
-        await saveAccounts(currentAccounts);
-        print('💵 Added income $amount to Cash account, new balance: ${currentAccounts[cashIndex]['balance']}');
-        return true;
+  // What the server keeps so a new phone can be restored.
+  static const String _profileDirtyKey = 'profile_dirty';
+  static const List<String> _profileKeys = [
+    _currencyKey, _primaryLanguageKey, _secondaryLanguageKey, _accountsKey,
+    _monthlyBudgetKey, _weeklyBudgetKey, _primaryPaymentSourceKey,
+    _notificationsEnabledKey, _billThresholdKey, _billReminderDelayKey,
+    _onboardingCompleteKey,
+  ];
+
+  /// Whose settings are on this phone. Until this matches the signed-in user,
+  /// uploading would overwrite their saved accounts with a blank setup.
+  static const String _restoredForKey = 'restored_for';
+  String? get restoredFor => _prefs?.getString(_restoredForKey);
+
+  Future<void> setRestoredFor(String uid) async {
+    await _prefs?.setString(_restoredForKey, uid);
+  }
+
+  bool get isProfileDirty => _prefs?.getBool(_profileDirtyKey) ?? false;
+
+  Future<void> setProfileDirty(bool dirty) async {
+    await _prefs?.setBool(_profileDirtyKey, dirty);
+  }
+
+  Map<String, dynamic> exportProfile() => {
+        for (final key in _profileKeys)
+          if (_prefs?.get(key) != null) key: _prefs!.get(key),
+      };
+
+  Future<void> importProfile(Map<String, dynamic> profile) async {
+    for (final key in _profileKeys) {
+      final value = profile[key];
+      if (value is String) await _prefs?.setString(key, value);
+      if (value is bool) await _prefs?.setBool(key, value);
+      if (value is num) {
+        key == _billReminderDelayKey
+            ? await _prefs?.setInt(key, value.toInt())
+            : await _prefs?.setDouble(key, value.toDouble());
       }
     }
-    
-    print('⚠️ Account "$accountName" not found for income addition');
-    return false;
+    await setProfileDirty(false);
+    super.notifyListeners();
   }
 
+  /// Forget the signed-in person. Theme and tutorial belong to the phone.
+  Future<void> clearProfile() async {
+    for (final key in _profileKeys) {
+      await _prefs?.remove(key);
+    }
+    await _prefs?.remove(_restoredForKey);
+    await setProfileDirty(false);
+    super.notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    // Every setter ends here, so this is where a change becomes "to upload".
+    _prefs?.setBool(_profileDirtyKey, true);
+    super.notifyListeners();
+  }
 
   // Notification Settings
   bool get notificationsEnabled => _prefs?.getBool(_notificationsEnabledKey) ?? false;

@@ -1,8 +1,15 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter/material.dart';
+
+import '../auth_service.dart';
+import '../models/category_style.dart';
+import '../models/spending.dart';
 import '../services/preferences_service.dart';
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/account_sheets.dart';
+import '../widgets/ui.dart';
+import 'notifications_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -12,791 +19,251 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final PreferencesService _prefs = PreferencesService();
+  final _prefs = PreferencesService();
+  bool _signingOut = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _prefs,
+        builder: (context, _) => _page(context),
+      );
+
+  Widget _page(BuildContext context) {
+    final c = context.tf;
     final user = FirebaseAuth.instance.currentUser;
-    final userName = user?.displayName ?? user?.email ?? 'Guest User';
-    
+    final accounts = _prefs.accounts;
+
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: Column(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+          TfCard(
+            child: Row(
               children: [
-                // Language Section
-                _buildSectionHeader('Language'),
-                _buildSettingsTile(
-                  icon: Icons.language,
-                  title: 'Primary Language',
-                  subtitle: 'App & AI language: ${PreferencesService.getLanguageName(_prefs.primaryLanguage)}',
-                  onTap: () => _showLanguageSelector(isPrimary: true),
+                CircleAvatar(
+                  radius: 27,
+                  backgroundColor: TfColors.marigold,
+                  child: Text(
+                    (user?.displayName ?? user?.email ?? 'G')[0].toUpperCase(),
+                    style: display(24, TfColors.indigo),
+                  ),
                 ),
-                _buildSettingsTile(
-                  icon: Icons.translate,
-                  title: 'Secondary Language',
-                  subtitle: _prefs.secondaryLanguage.isEmpty 
-                      ? 'Tap to enable mixed language (e.g., Hinglish)'
-                      : 'Mixed with: ${PreferencesService.getLanguageName(_prefs.secondaryLanguage)}',
-                  onTap: () => _showLanguageSelector(isPrimary: false),
-                ),
-                
-                const Divider(height: 32),
-                
-                // Currency Section
-                _buildSectionHeader('Currency'),
-                _buildSettingsTile(
-                  icon: Icons.currency_exchange,
-                  title: 'Currency',
-                  subtitle: '${_prefs.currency} (${PreferencesService.getSymbol(_prefs.currency)})',
-                  onTap: _showCurrencySelector,
-                ),
-                
-                const Divider(height: 32),
-                
-                // Accounts Section
-                _buildSectionHeader('Accounts & Wallets'),
-                _buildSettingsTile(
-                  icon: Icons.account_balance_wallet,
-                  title: 'Manage Accounts',
-                  subtitle: '${_prefs.accounts.length} accounts added',
-                  trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-                  onTap: _showAccountsManager,
-                ),
-                _buildSettingsTile(
-                  icon: Icons.star,
-                  title: 'Primary Payment Source',
-                  subtitle: 'Default: ${_prefs.primaryPaymentSource}',
-                  onTap: _showPrimarySourceSelector,
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(user?.displayName ?? 'Guest',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              color: c.ink)),
+                      Text(user?.email ?? 'Entries stay on this phone',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15, color: c.muted)),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          
-          // Footer - User Info & Sign Out
-          _buildFooter(userName),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      child: Text(
-        title,
-        style: TextStyle(
-          color: TrakFinTheme.primary,
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.5,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSettingsTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    Widget? trailing,
-    VoidCallback? onTap,
-  }) {
-    return ListTile(
-      leading: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: TrakFinTheme.primary.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, color: TrakFinTheme.primary, size: 20),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          color: TrakFinTheme.getTextPrimary(context),
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(
-          color: TrakFinTheme.getTextSecondary(context),
-          fontSize: 12,
-        ),
-      ),
-      trailing: trailing ?? const Icon(Icons.chevron_right, color: Colors.grey),
-      onTap: onTap,
-    );
-  }
-
-  Widget _buildFooter(String userName) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: TrakFinTheme.getSurface(context),
-        border: Border(
-          top: BorderSide(color: Colors.grey.shade800),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            // User Avatar
-            CircleAvatar(
-              radius: 22,
-              backgroundColor: TrakFinTheme.primary.withValues(alpha: 0.2),
-              child: Text(
-                userName.isNotEmpty ? userName[0].toUpperCase() : 'G',
-                style: TextStyle(
-                  color: TrakFinTheme.primary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            // User Name
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    userName,
-                    style: TextStyle(
-                      color: TrakFinTheme.getTextPrimary(context),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    'Tap to sign out',
-                    style: TextStyle(
-                      color: TrakFinTheme.getTextSecondary(context),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Sign Out Button
-            IconButton(
-              onPressed: _confirmSignOut,
-              icon: const Icon(
-                Icons.logout,
-                color: Colors.redAccent,
-              ),
-              tooltip: 'Sign Out',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showLanguageSelector({required bool isPrimary}) {
-    final currentValue = isPrimary ? _prefs.primaryLanguage : _prefs.secondaryLanguage;
-    
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: TrakFinTheme.getSurface(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(top: 12),
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade600,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              isPrimary ? 'Select Primary Language' : 'Select Secondary Language',
-              style: TextStyle(
-                color: TrakFinTheme.getTextPrimary(context),
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          if (!isPrimary)
-            ListTile(
-              leading: Icon(Icons.cancel, color: Colors.grey.shade600),
-              title: Text('None', style: TextStyle(color: TrakFinTheme.getTextPrimary(context))),
-              subtitle: Text('Disable mixed language', style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 12)),
-              trailing: currentValue.isEmpty ? Icon(Icons.check_circle, color: TrakFinTheme.primary) : null,
-              onTap: () {
-                _prefs.setSecondaryLanguage('');
-                Navigator.pop(context);
-                setState(() {});
-              },
-            ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: PreferencesService.languages.length,
-              itemBuilder: (context, index) {
-                final lang = PreferencesService.languages[index];
-                final isSelected = lang['code'] == currentValue;
-                
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: TrakFinTheme.primary.withValues(alpha: 0.15),
-                    child: Text(
-                      lang['code']!.toUpperCase(),
-                      style: TextStyle(
-                        color: TrakFinTheme.primary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    lang['name']!,
-                    style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-                  ),
-                  subtitle: Text(
-                    lang['native']!,
-                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 12),
-                  ),
-                  trailing: isSelected ? Icon(Icons.check_circle, color: TrakFinTheme.primary) : null,
-                  onTap: () {
-                    if (isPrimary) {
-                      _prefs.setPrimaryLanguage(lang['code']!);
-                    } else {
-                      _prefs.setSecondaryLanguage(lang['code']!);
-                    }
-                    Navigator.pop(context);
-                    setState(() {});
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showCurrencySelector() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: TrakFinTheme.getSurface(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(top: 12),
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade600,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              'Select Currency',
-              style: TextStyle(
-                color: TrakFinTheme.getTextPrimary(context),
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: PreferencesService.currencies.length,
-              itemBuilder: (context, index) {
-                final curr = PreferencesService.currencies[index];
-                final isSelected = curr['code'] == _prefs.currency;
-                
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: TrakFinTheme.primary.withValues(alpha: 0.15),
-                    child: Text(
-                      curr['symbol']!,
-                      style: TextStyle(
-                        color: TrakFinTheme.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    curr['name']!,
-                    style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-                  ),
-                  subtitle: Text(
-                    curr['code']!,
-                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context), fontSize: 12),
-                  ),
-                  trailing: isSelected ? Icon(Icons.check_circle, color: TrakFinTheme.primary) : null,
-                  onTap: () {
-                    _prefs.setCurrency(curr['code']!);
-                    Navigator.pop(context);
-                    setState(() {});
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAccountsManager() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: TrakFinTheme.getSurface(context),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) => DraggableScrollableSheet(
-          initialChildSize: 0.7,
-          minChildSize: 0.5,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (context, scrollController) => Column(
+          const SectionTitle('Appearance'),
+          Wrap(
+            spacing: 8,
             children: [
-              Container(
-                margin: const EdgeInsets.only(top: 12),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade600,
-                  borderRadius: BorderRadius.circular(2),
+              for (final (mode, label, icon) in const [
+                (AppThemeMode.system, 'Match phone', Icons.smartphone_rounded),
+                (AppThemeMode.light, 'Light', Icons.light_mode_rounded),
+                (AppThemeMode.dark, 'Dark', Icons.dark_mode_rounded),
+              ])
+                TfChip(
+                  label: label,
+                  icon: icon,
+                  selected: _prefs.themeMode == mode,
+                  onTap: () => _prefs.setThemeMode(mode),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    Text(
-                      'Manage Accounts',
-                      style: TextStyle(
-                        color: TrakFinTheme.getTextPrimary(context),
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: () => _showAddAccountDialog(setModalState),
-                      icon: Icon(Icons.add_circle, color: TrakFinTheme.primary),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: _prefs.accounts.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.account_balance_wallet_outlined,
-                              size: 60,
-                              color: Colors.grey.shade600,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'No accounts added',
-                              style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-                            ),
-                            const SizedBox(height: 8),
-                            TextButton.icon(
-                              onPressed: () => _showAddAccountDialog(setModalState),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Add Account'),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: scrollController,
-                        itemCount: _prefs.accounts.length,
-                        itemBuilder: (context, index) {
-                          final account = _prefs.accounts[index];
-                          return _buildAccountTile(account, setModalState);
-                        },
-                      ),
-              ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAccountTile(Map<String, dynamic> account, StateSetter setModalState) {
-    final currencySymbol = PreferencesService.getSymbol(_prefs.currency);
-    final iconData = _getAccountIcon(account['type']);
-    
-    return ListTile(
-      leading: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: TrakFinTheme.primary.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(iconData, color: TrakFinTheme.primary),
-      ),
-      title: Text(
-        account['name'],
-        style: TextStyle(
-          color: TrakFinTheme.getTextPrimary(context),
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      subtitle: Text(
-        account['type'].toString().toUpperCase(),
-        style: TextStyle(
-          color: TrakFinTheme.getTextSecondary(context),
-          fontSize: 12,
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$currencySymbol${(account['balance'] as num).toStringAsFixed(0)}',
-            style: TextStyle(
-              color: TrakFinTheme.primary,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
+          SectionTitle(
+            'Accounts',
+            trailing: IconButton.filled(
+              onPressed: () => addAccount(context),
+              tooltip: 'Add account',
+              icon: const Icon(Icons.add_rounded),
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton(
-            onPressed: () {
-              _prefs.removeAccount(account['id']);
-              setModalState(() {});
-              setState(() {});
-            },
-            icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
-          ),
+          _group([
+            for (final a in accounts)
+              _row(
+                accountIcon(a['type']),
+                a['name'],
+                money((a['balance'] as num).toDouble()),
+                trailing: IconButton(
+                  onPressed: () => _removeAccount(a),
+                  tooltip: 'Remove ${a['name']}',
+                  icon: Icon(Icons.delete_outline_rounded, color: c.danger),
+                ),
+              ),
+            _row(Icons.star_outline_rounded, 'Pay from by default',
+                _prefs.primaryPaymentSource,
+                onTap: _pickSource),
+          ]),
+          const SectionTitle('Preferences'),
+          _group([
+            _row(
+              Icons.notifications_none_rounded,
+              'Notifications',
+              _prefs.notificationsEnabled ? 'On' : 'Off',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+              ),
+            ),
+            _row(
+              Icons.currency_exchange_rounded,
+              'Currency',
+              '${_prefs.currency} (${PreferencesService.getSymbol(_prefs.currency)})',
+              onTap: _pickCurrency,
+            ),
+            _row(Icons.language_rounded, 'Main language',
+                PreferencesService.getLanguageName(_prefs.primaryLanguage),
+                onTap: () => _pickLanguage(primary: true)),
+            _row(
+              Icons.translate_rounded,
+              'Mixed with',
+              _prefs.secondaryLanguage.isEmpty
+                  ? 'None'
+                  : PreferencesService.getLanguageName(_prefs.secondaryLanguage),
+              onTap: () => _pickLanguage(primary: false),
+            ),
+          ]),
+          if (user != null) ...[
+            const SizedBox(height: 28),
+            OutlinedButton(
+              onPressed: _signingOut ? null : _signOut,
+              style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+              child: Text(_signingOut ? 'Signing out' : 'Sign out'),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  IconData _getAccountIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'bank':
-        return Icons.account_balance;
-      case 'wallet':
-        return Icons.account_balance_wallet;
-      case 'cash':
-        return Icons.money;
-      case 'credit':
-        return Icons.credit_card;
-      default:
-        return Icons.account_balance_wallet;
+  Widget _group(List<Widget> rows) => TfCard(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          children: [
+            for (final (i, row) in rows.indexed) ...[
+              if (i > 0) const Divider(indent: 58),
+              row,
+            ],
+          ],
+        ),
+      );
+
+  Widget _row(IconData icon, String title, String value,
+          {VoidCallback? onTap, Widget? trailing}) =>
+      ListTile(
+        contentPadding: const EdgeInsets.only(left: 18, right: 12),
+        leading: Icon(icon, color: context.tf.ink),
+        title: Text(title,
+            style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w500,
+                color: context.tf.ink)),
+        subtitle: Text(value,
+            style: TextStyle(fontSize: 15, color: context.tf.muted)),
+        trailing: trailing ??
+            Icon(Icons.chevron_right_rounded, color: context.tf.muted),
+        onTap: onTap,
+      );
+
+  Future<void> _removeAccount(Map<String, dynamic> account) async {
+    final sure = await confirm(
+      context,
+      title: 'Remove ${account['name']}?',
+      message: 'Its balance will be gone. Your entries stay.',
+      action: 'Remove',
+    );
+    if (!sure) return;
+    await _prefs.removeAccount(account['id']);
+    if (_prefs.primaryPaymentSource == account['name']) {
+      await _prefs.setPrimaryPaymentSource('Cash');
     }
   }
 
-  void _showAddAccountDialog(StateSetter setModalState) {
-    final nameController = TextEditingController();
-    final balanceController = TextEditingController();
-    String selectedType = 'bank';
-
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: TrakFinTheme.getSurface(context),
-          title: Text(
-            'Add Account',
-            style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-                  decoration: InputDecoration(
-                    labelText: 'Account Name',
-                    hintText: 'e.g., HDFC Savings',
-                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-                    hintStyle: TextStyle(color: Colors.grey.shade600),
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: Colors.grey.shade600),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: TrakFinTheme.primary),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  value: selectedType,
-                  dropdownColor: TrakFinTheme.getSurface(context),
-                  decoration: InputDecoration(
-                    labelText: 'Account Type',
-                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: Colors.grey.shade600),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: TrakFinTheme.primary),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  items: ['bank', 'wallet', 'cash', 'credit'].map((type) {
-                    return DropdownMenuItem(
-                      value: type,
-                      child: Text(
-                        type.toUpperCase(),
-                        style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) => setDialogState(() => selectedType = val!),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: balanceController,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-                  decoration: InputDecoration(
-                    labelText: 'Current Balance',
-                    prefixText: '${PreferencesService.getSymbol(_prefs.currency)} ',
-                    prefixStyle: TextStyle(color: TrakFinTheme.primary),
-                    labelStyle: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: Colors.grey.shade600),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: TrakFinTheme.primary),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Cancel', style: TextStyle(color: TrakFinTheme.getTextSecondary(context))),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (nameController.text.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Please enter account name')),
-                  );
-                  return;
-                }
-                
-                _prefs.addAccount(
-                  nameController.text,
-                  selectedType,
-                  double.tryParse(balanceController.text) ?? 0,
-                );
-                
-                Navigator.pop(context);
-                setModalState(() {});
-                setState(() {});
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: TrakFinTheme.primary,
-                foregroundColor: Colors.black,
-              ),
-              child: const Text('Add'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _pickSource() async {
+    final names = {'Cash', ..._prefs.accounts.map((a) => a['name'] as String)};
+    final picked = await showPicker(
+      context,
+      title: 'Pay from by default',
+      current: _prefs.primaryPaymentSource,
+      options: [for (final n in names) (value: n, label: n, detail: '')],
     );
+    if (picked != null) await _prefs.setPrimaryPaymentSource(picked);
   }
 
-  void _confirmSignOut() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: TrakFinTheme.getSurface(context),
-        title: Row(
-          children: [
-            const Icon(Icons.logout, color: Colors.redAccent),
-            const SizedBox(width: 10),
-            Text(
-              'Sign Out',
-              style: TextStyle(color: TrakFinTheme.getTextPrimary(context)),
-            ),
-          ],
-        ),
-        content: Text(
-          'Are you sure you want to sign out? You will need to sign in again to access your account.',
-          style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: TrakFinTheme.getTextSecondary(context))),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await FirebaseAuth.instance.signOut();
-              await GoogleSignIn().signOut();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Signed Out Successfully'),
-                    backgroundColor: Colors.green,
-                  ),
-                );
-              }
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-            ),
-            child: const Text('Sign Out'),
-          ),
-        ],
-      ),
+  Future<void> _pickCurrency() async {
+    final picked = await showPicker(
+      context,
+      title: 'Currency',
+      current: _prefs.currency,
+      options: [
+        for (final o in PreferencesService.currencies)
+          (value: o['code']!, label: o['name']!, detail: '${o['code']} ${o['symbol']}'),
+      ],
     );
+    if (picked != null) await _prefs.setCurrency(picked);
   }
 
-  void _showPrimarySourceSelector() {
-    final accounts = _prefs.accounts;
-    final sources = ['Cash', ...accounts.map((a) => a['name'] as String)];
-    final currentSource = _prefs.primaryPaymentSource;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: TrakFinTheme.getSurface(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(top: 12),
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade600,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                Text(
-                  'Select Primary Payment Source',
-                  style: TextStyle(
-                    color: TrakFinTheme.getTextPrimary(context),
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'This will be the default source when adding expenses',
-                  style: TextStyle(
-                    color: TrakFinTheme.getTextSecondary(context),
-                    fontSize: 13,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          if (sources.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                children: [
-                  Icon(Icons.account_balance_wallet_outlined, size: 48, color: Colors.grey.shade600),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Add accounts first',
-                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-                  ),
-                ],
-              ),
-            )
-          else
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: sources.length,
-                itemBuilder: (context, index) {
-                  final source = sources[index];
-                  final isSelected = source == currentSource;
-                  
-                  return ListTile(
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: isSelected 
-                            ? TrakFinTheme.primary.withValues(alpha: 0.2)
-                            : TrakFinTheme.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        source == 'Cash' ? Icons.money : Icons.account_balance,
-                        color: TrakFinTheme.primary,
-                        size: 20,
-                      ),
-                    ),
-                    title: Text(
-                      source,
-                      style: TextStyle(
-                        color: TrakFinTheme.getTextPrimary(context),
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                      ),
-                    ),
-                    trailing: isSelected
-                        ? Icon(Icons.check_circle, color: TrakFinTheme.primary)
-                        : null,
-                    onTap: () {
-                      _prefs.setPrimaryPaymentSource(source);
-                      Navigator.pop(context);
-                      setState(() {});
-                    },
-                  );
-                },
-              ),
-            ),
-          const SizedBox(height: 16),
-        ],
-      ),
+  Future<void> _pickLanguage({required bool primary}) async {
+    final picked = await showPicker(
+      context,
+      title: primary ? 'Main language' : 'Mixed with',
+      current: primary ? _prefs.primaryLanguage : _prefs.secondaryLanguage,
+      options: [
+        if (!primary) (value: '', label: 'None', detail: 'I use one language'),
+        for (final l in PreferencesService.languages)
+          (value: l['code']!, label: l['name']!, detail: l['native']!),
+      ],
     );
+    if (picked == null) return;
+    await (primary
+        ? _prefs.setPrimaryLanguage(picked)
+        : _prefs.setSecondaryLanguage(picked));
+  }
+
+  Future<void> _signOut() async {
+    setState(() => _signingOut = true);
+    final sync = SyncService();
+    // Last chance to back up; whatever is left gets named in the question.
+    await sync.syncPendingCaptures();
+    if (!mounted) return;
+    final left = sync.pendingCount;
+    final unsaved = left > 0 || _prefs.isProfileDirty;
+    final sure = await confirm(
+      context,
+      title: 'Sign out?',
+      message: !unsaved
+          ? 'Your entries are backed up and come back when you sign in again.'
+          : left > 0
+              ? "$left ${left == 1 ? 'entry has' : 'entries have'} not been "
+                  'backed up and will be lost if you sign out now.'
+              : 'Your latest account changes have not been backed up and will '
+                  'be lost if you sign out now.',
+      action: unsaved ? 'Sign out anyway' : 'Sign out',
+    );
+    if (sure) {
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+      await AuthService().signOut();
+      await sync.clearLocalData();
+      return;
+    }
+    if (mounted) setState(() => _signingOut = false);
   }
 }
