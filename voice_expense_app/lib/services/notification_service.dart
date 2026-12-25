@@ -24,10 +24,10 @@ class NotificationService {
 
     const DarwinInitializationSettings initializationSettingsIOS =
         DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-      requestCriticalPermission: true, // For important notifications
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+      requestCriticalPermission: false,
     );
 
     const InitializationSettings initializationSettings = InitializationSettings(
@@ -40,9 +40,7 @@ class NotificationService {
       onDidReceiveNotificationResponse: _onNotificationTapped,
     );
     
-    // Request permissions explicitly for iOS
-    await _requestPermissions();
-    
+    // Permission is asked for when reminders are turned on, not at start-up.
     _isInitialized = true;
   }
   

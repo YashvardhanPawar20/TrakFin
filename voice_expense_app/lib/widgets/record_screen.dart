@@ -135,8 +135,9 @@ class _RecordScreenState extends State<RecordScreen>
                   child: KeyedSubtree(
                     key: ValueKey(phase),
                     child: switch (phase) {
-                      CapturePhase.idle => const SizedBox.expand(),
-                      CapturePhase.recording => _recording(),
+                      CapturePhase.idle ||
+                      CapturePhase.recording =>
+                        _recording(),
                       CapturePhase.thinking => _thinking(),
                       CapturePhase.done => _done(),
                       CapturePhase.savedForLater => _message(

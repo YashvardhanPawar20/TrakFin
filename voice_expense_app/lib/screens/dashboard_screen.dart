@@ -77,6 +77,8 @@ class _DashboardScreenState extends State<DashboardScreen> with LiveCaptures {
     final entries = captures?.between(from, until).toList() ?? [];
     final spent = entries.spent;
     final received = entries.received;
+    final count =
+        entries.where((e) => e.isExpense && (e.amount ?? 0) > 0).length;
     final categories = entries.spentBy((e) => e.category ?? 'General');
 
     return Scaffold(
@@ -125,7 +127,7 @@ class _DashboardScreenState extends State<DashboardScreen> with LiveCaptures {
                       Text(
                         entries.isEmpty
                             ? 'spent'
-                            : 'spent across ${entries.where((e) => e.isExpense).length} entries',
+                            : 'spent across $count ${count == 1 ? 'entry' : 'entries'}',
                         style: TextStyle(fontSize: 17, color: c.muted),
                       ),
                       if (received > 0)
