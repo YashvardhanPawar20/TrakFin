@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../main.dart';
 import '../screens/budget_screen.dart';
 import '../screens/calendar_screen.dart';
 import '../screens/dashboard_screen.dart';
@@ -41,7 +40,8 @@ class _MainLayoutState extends State<MainLayout> {
   }
 
   void _onVoiceRequested() {
-    if (!voiceRequested.value) return;
+    // An open recorder handles the request itself.
+    if (!voiceRequested.value || _recorderOpen) return;
     voiceRequested.value = false;
     _record();
   }

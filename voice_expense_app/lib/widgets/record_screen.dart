@@ -10,11 +10,18 @@ import '../services/capture_controller.dart';
 import '../theme/app_theme.dart';
 import 'entry_sheets.dart';
 
+/// Set when the home-screen widget's mic is tapped. Whoever starts the recorder
+/// clears it.
+final ValueNotifier<bool> voiceRequested = ValueNotifier(false);
+
+const recorderRoute = 'recorder';
+
 /// Open the recorder, growing out of the mic button.
 Future<void> openRecorder(BuildContext context) {
   HapticFeedback.mediumImpact();
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder(
+      settings: const RouteSettings(name: recorderRoute),
       transitionDuration: context.reduceMotion
           ? Duration.zero
           : const Duration(milliseconds: 380),
@@ -67,7 +74,14 @@ class _RecordScreenState extends State<RecordScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _capture.addListener(_changed);
+    voiceRequested.addListener(_onVoiceRequested);
     if (widget.controller == null) _capture.start();
+  }
+
+  void _onVoiceRequested() {
+    if (!voiceRequested.value) return;
+    voiceRequested.value = false;
+    _capture.start(); // does nothing if it is already listening
   }
 
   void _changed() {
@@ -85,6 +99,7 @@ class _RecordScreenState extends State<RecordScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _capture.removeListener(_changed);
+    voiceRequested.removeListener(_onVoiceRequested);
     if (widget.controller == null) _capture.dispose();
     super.dispose();
   }

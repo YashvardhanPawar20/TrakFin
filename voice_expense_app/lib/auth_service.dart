@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 class AuthService {
@@ -21,6 +22,10 @@ class AuthService {
 
   Future<void> signOut() async {
     await _auth.signOut();
-    await _google.signOut();
+    try {
+      await _google.signOut();
+    } catch (e) {
+      debugPrint('Google sign-out failed: $e'); // already out of Firebase
+    }
   }
 }

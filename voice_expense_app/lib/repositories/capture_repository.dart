@@ -44,7 +44,7 @@ class CaptureRepository {
       ..syncState = SyncState.pending;
     await _applyBalance(capture);
     capture.id = await _isar.saveCapture(capture);
-    await _widget.updateWidgetData(capture);
+    await refreshWidget();
     return capture;
   });
 
@@ -91,12 +91,13 @@ class CaptureRepository {
           _prefs.resolveAccount(spokenSource) ?? spokenSource;
     }
     // The server only knows what was said; tell it the account actually used.
-    if (capture.paymentSource != spokenSource) {
+    await _applyBalance(capture);
+    if (capture.paymentSource != spokenSource ||
+        capture.balanceAccount != null) {
       capture.syncState = SyncState.pending;
     }
-    await _applyBalance(capture);
     await _isar.saveCapture(capture);
-    await _widget.updateWidgetData(capture);
+    await refreshWidget();
     return capture;
   });
 
@@ -108,7 +109,7 @@ class CaptureRepository {
   }) => serialized(() async {
     final capture = await _isar.getCapture(id);
     if (capture == null) return;
-    await _reverseBalance(capture);
+    final before = _signed(capture);
     capture
       ..rawText = title ?? capture.rawText
       ..amount = amount ?? capture.amount
@@ -117,8 +118,14 @@ class CaptureRepository {
       ..syncState = SyncState.pending;
     // Typing the amount in settles a recording the AI never got to.
     if (amount != null) capture.status = CaptureStatus.parsed;
-    await _applyBalance(capture);
+    if (capture.balanceAccount case final account?) {
+      await _prefs.adjustBalance(account, _signed(capture) - before);
+    } else if (before == 0) {
+      // Otherwise it was logged before its account existed: leave the balance.
+      await _applyBalance(capture);
+    }
     await _isar.saveCapture(capture);
+    await refreshWidget();
   });
 
   /// Hide the entry now; the sync service removes it from the server.
@@ -131,6 +138,7 @@ class CaptureRepository {
       ..isDeleted = true
       ..syncState = SyncState.pending;
     await _isar.saveCapture(capture);
+    await refreshWidget();
   });
 
   /// Remove an entry the server says is already gone.
@@ -139,10 +147,71 @@ class CaptureRepository {
     if (capture == null) return;
     await _reverseBalance(capture);
     await _isar.deleteCapture(id);
+    await refreshWidget();
   });
 
   Future<void> attachBill(int captureId, String imagePath) =>
       _isar.attachBill(captureId, imagePath);
+
+  /// Bring in the server's settings and balances, keeping changes made here.
+  Future<void> mergeProfile(
+    Map<String, dynamic>? fetched,
+    List<Object?> revisions, {
+    required bool firstTime,
+  }) => serialized(() async {
+    final upload = _prefs.profileUpload;
+    if (upload != null) {
+      if (revisions.contains(upload['rev'])) {
+        await _prefs.setProfileBase(upload['profile']);
+      }
+      await _prefs.setProfileUpload(null);
+    }
+    if (fetched == null) return;
+    final remote = PreferencesService.tidyProfile(fetched);
+    final base = _prefs.profileBase;
+    if (!firstTime && base != null) {
+      final merged = PreferencesService.mergeProfiles(
+        base: base,
+        local: _prefs.exportProfile(),
+        remote: remote,
+      );
+      await Future.wait([
+        _prefs.importProfile(merged),
+        _prefs.setProfileBase(remote),
+      ]);
+      return;
+    }
+    await _prefs.importProfile(remote);
+    await _prefs.setProfileBase(remote);
+    // The saved balances don't yet include entries made here before this.
+    for (final capture in await _isar.getUnsynced()) {
+      if (capture.isDeleted) continue;
+      capture.balanceAccount = null;
+      if (capture.remoteId != null) await _applyBalance(capture);
+      await _isar.saveCapture(capture);
+    }
+  });
+
+  /// Entries from before logins existed have no shared id and were never sent
+  /// to anyone's account. Queue them, and note which balance they changed.
+  Future<void> adoptOldEntries() => serialized(() async {
+    for (final capture in await _isar.getAllRows()) {
+      if (capture.remoteId != null || capture.amount == null) continue;
+      capture
+        ..balanceAccount ??= _prefs.resolveAccount(capture.paymentSource)
+        ..syncState = SyncState.pending;
+      await _isar.saveCapture(capture);
+    }
+  });
+
+  /// Keep the home-screen widget on the newest entry.
+  Future<void> refreshWidget() async {
+    final all = await _isar.getAllCaptures();
+    final latest = all.where((c) => c.amount != null).firstOrNull;
+    await (latest == null
+        ? _widget.clearWidgetData()
+        : _widget.updateWidgetData(latest));
+  }
 
   double _signed(CaptureEvent c) =>
       c.isIncome ? (c.amount ?? 0) : -(c.amount ?? 0);

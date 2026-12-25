@@ -75,6 +75,7 @@ class _AccountFormState extends State<_AccountForm> {
           const SizedBox(height: 16),
           TextField(
             controller: _name,
+            inputFormatters: [LengthLimitingTextInputFormatter(60)],
             textCapitalization: TextCapitalization.words,
             decoration: InputDecoration(
               labelText: 'Name',
@@ -87,9 +88,7 @@ class _AccountFormState extends State<_AccountForm> {
             controller: _balance,
             keyboardType: const TextInputType.numberWithOptions(
                 decimal: true, signed: true),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^-?\d{0,10}\.?\d{0,2}')),
-            ],
+            inputFormatters: amountInput(signed: true),
             decoration: InputDecoration(
               labelText: 'Balance right now',
               prefixText: '${PreferencesService.getSymbol(widget.currency)} ',

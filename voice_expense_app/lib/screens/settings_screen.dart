@@ -260,8 +260,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (sure) {
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
-      await AuthService().signOut();
-      await sync.clearLocalData();
+      try {
+        await AuthService().signOut();
+      } finally {
+        await sync.clearLocalData();
+      }
       return;
     }
     if (mounted) setState(() => _signingOut = false);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 import 'dart:convert';
 
 enum AppThemeMode { system, dark, light }
@@ -130,7 +131,7 @@ class PreferencesService extends ChangeNotifier {
   Future<void> addAccount(String name, String type, double balance) async {
     final currentAccounts = accounts;
     currentAccounts.add({
-      'id': DateTime.now().millisecondsSinceEpoch.toString(),
+      'id': const Uuid().v4(),
       'name': name,
       'type': type, // bank, wallet, cash, credit
       'balance': balance,
@@ -154,30 +155,34 @@ class PreferencesService extends ChangeNotifier {
   }
 
   /// The account a spoken or typed name refers to: an exact match first, then
-  /// a single partial one ("HDFC" for "HDFC Savings"), then any cash account.
+  /// any cash account for "cash", then a single match on whole words ("HDFC"
+  /// for "HDFC Savings").
   String? resolveAccount(String? name) {
-    final wanted = name?.trim().toLowerCase() ?? '';
+    List<String> words(String s) => s
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final wanted = words(name ?? '');
     if (wanted.isEmpty) return null;
-    final names = accounts.map((a) => a['name'] as String).toList();
+    final all = accounts;
 
-    for (final n in names) {
-      if (n.trim().toLowerCase() == wanted) return n;
+    for (final a in all) {
+      if (words(a['name']).join(' ') == wanted.join(' ')) return a['name'];
     }
-    final partial = names.where((n) {
-      final candidate = n.trim().toLowerCase();
-      return candidate.isNotEmpty &&
-          (candidate.contains(wanted) || wanted.contains(candidate));
-    }).toList();
-    if (partial.length == 1) return partial.single;
-
-    if (wanted == 'cash') {
-      for (final a in accounts) {
-        if ((a['type'] as String).toLowerCase() == 'cash') {
-          return a['name'] as String;
-        }
+    if (wanted.join(' ') == 'cash') {
+      for (final a in all) {
+        if ((a['type'] as String).toLowerCase() == 'cash') return a['name'];
       }
+      return null;
     }
-    return null;
+    final partial = all.map((a) => a['name'] as String).where((n) {
+      final candidate = words(n);
+      return candidate.isNotEmpty &&
+          (wanted.every(candidate.contains) ||
+              candidate.every(wanted.contains));
+    }).toList();
+    return partial.length == 1 ? partial.single : null;
   }
 
   /// Add [delta] (negative to spend) to the account called exactly [name].
@@ -191,7 +196,6 @@ class PreferencesService extends ChangeNotifier {
   }
 
   // What the server keeps so a new phone can be restored.
-  static const String _profileDirtyKey = 'profile_dirty';
   static const List<String> _profileKeys = [
     _currencyKey, _primaryLanguageKey, _secondaryLanguageKey, _accountsKey,
     _monthlyBudgetKey, _weeklyBudgetKey, _primaryPaymentSourceKey,
@@ -208,47 +212,118 @@ class PreferencesService extends ChangeNotifier {
     await _prefs?.setString(_restoredForKey, uid);
   }
 
-  bool get isProfileDirty => _prefs?.getBool(_profileDirtyKey) ?? false;
+  // The settings as the server last had them, and an upload whose reply has not
+  // arrived. Comparing against these is what tells a change made here from one
+  // made on another phone.
+  static const String _profileBaseKey = 'profile_base';
+  static const String _profileUploadKey = 'profile_upload';
 
-  Future<void> setProfileDirty(bool dirty) async {
-    await _prefs?.setBool(_profileDirtyKey, dirty);
+  Map<String, dynamic>? _stored(String key) {
+    final value = _prefs?.getString(key);
+    return value == null ? null : json.decode(value);
   }
 
-  Map<String, dynamic> exportProfile() => {
+  Map<String, dynamic>? get profileBase => _stored(_profileBaseKey);
+
+  Future<void> setProfileBase(Map<String, dynamic> profile) async {
+    await _prefs?.setString(_profileBaseKey, json.encode(tidyProfile(profile)));
+  }
+
+  /// `{rev, profile}` of the upload in progress.
+  Map<String, dynamic>? get profileUpload => _stored(_profileUploadKey);
+
+  Future<void> setProfileUpload(Map<String, dynamic>? upload) async {
+    upload == null
+        ? await _prefs?.remove(_profileUploadKey)
+        : await _prefs?.setString(_profileUploadKey, json.encode(upload));
+  }
+
+  bool get isProfileDirty {
+    final current = exportProfile();
+    return current.isNotEmpty &&
+        json.encode(current) != _prefs?.getString(_profileBaseKey);
+  }
+
+  /// Known settings only, in a fixed order, so two copies can be compared.
+  static Map<String, dynamic> tidyProfile(Map<String, dynamic> profile) => {
         for (final key in _profileKeys)
-          if (_prefs?.get(key) != null) key: _prefs!.get(key),
+          if (profile[key] != null)
+            key: profile[key] is num
+                ? (profile[key] as num).toDouble()
+                : profile[key],
       };
 
+  Map<String, dynamic> exportProfile() => tidyProfile({
+        for (final key in _profileKeys) key: _prefs?.get(key),
+      });
+
+  /// Combine changes made here since [base] with the server's copy.
+  static Map<String, dynamic> mergeProfiles({
+    required Map<String, dynamic> base,
+    required Map<String, dynamic> local,
+    required Map<String, dynamic> remote,
+  }) {
+    final merged = {
+      for (final key in _profileKeys)
+        key: local[key] != base[key] ? local[key] : remote[key],
+    };
+    Map<String, Map<String, dynamic>> byId(Map<String, dynamic> profile) => {
+          for (final a in json.decode(profile[_accountsKey] ?? '[]') as List)
+            a['id'] as String: Map<String, dynamic>.from(a),
+        };
+    final was = byId(base), mine = byId(local), theirs = byId(remote);
+    final accounts = <Map<String, dynamic>>[];
+    for (final id in {...theirs.keys, ...mine.keys}) {
+      final old = was[id], here = mine[id], there = theirs[id];
+      // Known before and missing now means it was removed on that side.
+      if (old != null && (here == null || there == null)) continue;
+      if (here == null || there == null) {
+        accounts.add((here ?? there)!);
+        continue;
+      }
+      // Both phones may have spent from it: add up the two changes.
+      final change =
+          (here['balance'] as num) - ((old?['balance'] ?? there['balance']) as num);
+      accounts.add({
+        ...there,
+        'balance':
+            (((there['balance'] as num) + change) * 100).roundToDouble() / 100,
+      });
+    }
+    merged[_accountsKey] = json.encode(accounts);
+    return tidyProfile(merged);
+  }
+
   Future<void> importProfile(Map<String, dynamic> profile) async {
+    // Started together: the values change at once, with no gap in which an
+    // entry could update a balance that is about to be replaced.
+    final writes = <Future<Object?>?>[];
     for (final key in _profileKeys) {
       final value = profile[key];
-      if (value is String) await _prefs?.setString(key, value);
-      if (value is bool) await _prefs?.setBool(key, value);
-      if (value is num) {
-        key == _billReminderDelayKey
-            ? await _prefs?.setInt(key, value.toInt())
-            : await _prefs?.setDouble(key, value.toDouble());
-      }
+      writes.add(switch (value) {
+        String() => _prefs?.setString(key, value),
+        bool() => _prefs?.setBool(key, value),
+        num() => key == _billReminderDelayKey
+            ? _prefs?.setInt(key, value.toInt())
+            : _prefs?.setDouble(key, value.toDouble()),
+        _ => _prefs?.remove(key),
+      });
     }
-    await setProfileDirty(false);
-    super.notifyListeners();
+    await Future.wait(writes.nonNulls);
+    notifyListeners();
   }
 
-  /// Forget the signed-in person. Theme and tutorial belong to the phone.
+  /// Forget this person's setup on sign-out. Appearance stays with the phone.
   Future<void> clearProfile() async {
-    for (final key in _profileKeys) {
+    for (final key in [
+      ..._profileKeys,
+      _profileBaseKey,
+      _profileUploadKey,
+      _restoredForKey,
+    ]) {
       await _prefs?.remove(key);
     }
-    await _prefs?.remove(_restoredForKey);
-    await setProfileDirty(false);
-    super.notifyListeners();
-  }
-
-  @override
-  void notifyListeners() {
-    // Every setter ends here, so this is where a change becomes "to upload".
-    _prefs?.setBool(_profileDirtyKey, true);
-    super.notifyListeners();
+    notifyListeners();
   }
 
   // Notification Settings

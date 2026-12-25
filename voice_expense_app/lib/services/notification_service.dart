@@ -68,6 +68,22 @@ class NotificationService {
     debugPrint('Notification tapped: ${response.payload}');
   }
   
+  /// Like [showExpenseNotification], but a notification that can't be shown
+  /// must never look like a failed save.
+  Future<void> announceExpense({
+    required String title,
+    required double amount,
+    required String category,
+    String? merchant,
+  }) async {
+    try {
+      await showExpenseNotification(
+          title: title, amount: amount, category: category, merchant: merchant);
+    } catch (e) {
+      debugPrint('Could not show the notification: $e');
+    }
+  }
+
   /// Show immediate notification for a new expense
   /// Called when expense amount exceeds user's threshold
   /// Set forceShow to true to bypass settings checks (for testing)
@@ -140,7 +156,21 @@ class NotificationService {
   }
   
   /// Show bill reminder notification after configured delay
+  /// A reminder that can't be set must never look like a failed save.
   Future<void> scheduleBillReminder({
+    required String expenseTitle,
+    required double amount,
+    required int captureId,
+  }) async {
+    try {
+      await _scheduleBillReminder(
+          expenseTitle: expenseTitle, amount: amount, captureId: captureId);
+    } catch (e) {
+      debugPrint('Could not set the bill reminder: $e');
+    }
+  }
+
+  Future<void> _scheduleBillReminder({
     required String expenseTitle,
     required double amount,
     required int captureId,

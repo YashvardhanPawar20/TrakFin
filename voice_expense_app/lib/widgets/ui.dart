@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../models/capture_event.dart';
@@ -377,3 +378,19 @@ Future<bool> confirm(
       ),
     ) ??
     false;
+
+/// Money typed by hand. Some keyboards offer only a comma for decimals.
+List<TextInputFormatter> amountInput({bool signed = false}) => [
+      TextInputFormatter.withFunction((_, value) {
+        final text = value.text
+            .replaceAll(RegExp(r',(?=\d{3}(\D|$))'), '') // pasted "1,250"
+            .replaceAll(',', '.');
+        return text.length == value.text.length
+            ? value.copyWith(text: text)
+            : TextEditingValue(
+                text: text,
+                selection: TextSelection.collapsed(offset: text.length));
+      }),
+      FilteringTextInputFormatter.allow(
+          RegExp('^${signed ? '-?' : ''}\\d{0,10}\\.?\\d{0,2}')),
+    ];

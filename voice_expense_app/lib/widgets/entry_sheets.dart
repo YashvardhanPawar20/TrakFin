@@ -10,15 +10,12 @@ import '../models/capture_event.dart';
 import '../models/category_style.dart';
 import '../models/spending.dart';
 import '../repositories/capture_repository.dart';
+import '../services/local_files.dart';
 import '../services/notification_service.dart';
 import '../services/preferences_service.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import 'ui.dart';
-
-final _amountInput = [
-  FilteringTextInputFormatter.allow(RegExp(r'^\d{0,10}\.?\d{0,2}')),
-];
 
 /// Add an entry by hand, or edit [entry].
 Future<void> showEntryForm(BuildContext context, {CaptureEvent? entry}) =>
@@ -107,7 +104,7 @@ class _EntryFormState extends State<_EntryForm> {
           controller: _amount,
           autofocus: widget.entry == null,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: _amountInput,
+          inputFormatters: amountInput(),
           style: display(34, c.ink),
           decoration: InputDecoration(
             labelText: 'Amount',
@@ -118,6 +115,7 @@ class _EntryFormState extends State<_EntryForm> {
         const SizedBox(height: 14),
         TextField(
           controller: _title,
+          inputFormatters: [LengthLimitingTextInputFormatter(200)],
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
               labelText: 'What was it for?', hintText: 'Coffee at Starbucks'),
@@ -125,6 +123,7 @@ class _EntryFormState extends State<_EntryForm> {
         const SizedBox(height: 14),
         TextField(
           controller: _category,
+          inputFormatters: [LengthLimitingTextInputFormatter(60)],
           textCapitalization: TextCapitalization.words,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(labelText: 'Category'),
@@ -290,7 +289,10 @@ Future<void> _delete(BuildContext context, CaptureEvent entry) async {
   if (context.mounted) toast(context, 'Entry deleted');
 }
 
-void _viewBill(BuildContext context, String path) => showDialog(
+Future<void> _viewBill(BuildContext context, String saved) async {
+  final path = await localFile(saved);
+  if (!context.mounted) return;
+  await showDialog<void>(
       context: context,
       builder: (context) => Dialog(
         clipBehavior: Clip.antiAlias,
@@ -317,6 +319,7 @@ void _viewBill(BuildContext context, String path) => showDialog(
         ),
       ),
     );
+}
 
 /// Take or choose a photo of the bill. With no [entry] this only previews it.
 Future<void> showAddBill(BuildContext context, CaptureEvent? entry) async {

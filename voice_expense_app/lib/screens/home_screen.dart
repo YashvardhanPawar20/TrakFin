@@ -46,7 +46,7 @@ class _HomeScreenState extends State<HomeScreen> with LiveCaptures {
       if (mounted) toast(context, "You're offline. Entries will sync later");
       return;
     }
-    await _sync.syncPendingCaptures();
+    await _sync.refresh();
     if (!mounted) return;
     final left = _sync.pendingCount;
     toast(context,

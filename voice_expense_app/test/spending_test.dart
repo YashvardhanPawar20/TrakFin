@@ -1,6 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voice_expense_app/models/spending.dart';
 import 'package:voice_expense_app/services/preferences_service.dart';
+
+import 'package:voice_expense_app/widgets/ui.dart';
 
 import 'support.dart';
 
@@ -49,6 +52,16 @@ void main() {
     expect(line(260), startsWith("Past today's share"));
   });
 
+  testWidgets('a decimal comma is not dropped', (tester) async {
+    final field = TextEditingController();
+    await showScreen(tester,
+        Scaffold(body: TextField(controller: field, inputFormatters: amountInput())));
+    await tester.enterText(find.byType(TextField), '12,50');
+    expect(field.text, '12.50');
+    await tester.enterText(find.byType(TextField), '1,250');
+    expect(field.text, '1250');
+  });
+
   group('accounts', () {
     setUp(() async {
       await prefs.addAccount('HDFC Savings', 'bank', 1000);
@@ -60,6 +73,11 @@ void main() {
       expect(prefs.resolveAccount('Cash'), 'Wallet cash');
       expect(prefs.resolveAccount('ICICI'), isNull);
       expect(prefs.resolveAccount(null), isNull);
+    });
+
+    test('cash never lands on a card with cash in its name', () async {
+      await prefs.addAccount('Amex Cashback', 'credit', 0);
+      expect(prefs.resolveAccount('cash'), 'Wallet cash');
     });
 
     test('an ambiguous name changes no balance', () async {
@@ -77,6 +95,7 @@ void main() {
       expect(prefs.accounts.length, 2);
       expect(prefs.weeklyBudget, 3000);
       expect(prefs.billReminderDelayMinutes, 30);
+      await prefs.setProfileBase(saved);
       expect(prefs.isProfileDirty, isFalse);
     });
   });

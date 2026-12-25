@@ -27,6 +27,8 @@ class ExpenseWrite(BaseModel):
     category: Optional[str] = Field(default=None, max_length=100)
     merchant: Optional[str] = Field(default=None, max_length=200)
     payment_source: Optional[str] = Field(default=None, max_length=100)
+    # The account whose balance the app changed, so a delete can undo it.
+    balance_account: Optional[str] = Field(default=None, max_length=100)
     transaction_type: Literal["expense", "income"] = "expense"
     paid_by: Optional[str] = Field(default=None, max_length=200)
     related_note: Optional[str] = Field(default=None, max_length=500)

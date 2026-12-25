@@ -11,6 +11,8 @@ import 'api_service.dart';
 import 'isar_service.dart';
 import 'notification_service.dart';
 import 'preferences_service.dart';
+import 'local_files.dart';
+import 'widget_service.dart';
 
 /// Keeps this phone and the server in step. The phone is always written first,
 /// so the app works the same with no connection.
@@ -28,7 +30,9 @@ class SyncService {
   Stream<SyncStatus> get syncStatusStream => _status.stream;
 
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
-  Future<int>? _running;
+  Future<void>? _running;
+  bool _pushWanted = false;
+  bool _fetchWanted = false;
   int _pendingCount = 0;
   int get pendingCount => _pendingCount;
 
@@ -58,32 +62,74 @@ class SyncService {
         isError: isError,
       ));
 
-  /// Send everything outstanding. Returns how many entries were synced.
-  /// Callers that arrive mid-sync share the run already in progress.
-  Future<int> syncPendingCaptures() =>
-      _running ??= _push().whenComplete(() async {
-        _running = null;
-        await _refreshCount();
-      });
+  /// Send everything outstanding.
+  Future<void> syncPendingCaptures() => _request();
 
-  Future<int> _push() async {
+  /// Send what is outstanding, then fetch what changed on other phones.
+  Future<void> refresh() => _request(fetch: true);
+
+  /// Callers that arrive mid-sync wait for it, and it goes round again so what
+  /// they just saved is included.
+  Future<void> _request({bool fetch = false}) {
+    _pushWanted = true;
+    _fetchWanted |= fetch;
+    return _running ??= _run();
+  }
+
+  Future<void> _run() async {
+    await null; // so _running is set before any of this can finish
+    try {
+      while (_pushWanted) {
+        final fetch = _fetchWanted;
+        _pushWanted = _fetchWanted = false;
+        final wasRestored = isRestored;
+        await _push();
+        if (fetch && wasRestored) await _fetch();
+      }
+    } catch (e) {
+      debugPrint('Sync stopped: $e');
+    } finally {
+      _running = null;
+    }
+    await _refreshCount();
+  }
+
+  Future<void> _fetch() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return 0;
+    if (uid == null) return;
+    try {
+      await _pull(uid);
+    } catch (e) {
+      debugPrint('Fetch failed: $e');
+    }
+  }
+
+  /// Whether this person's saved data has reached this phone.
+  bool get isRestored =>
+      _prefs.restoredFor != null &&
+      _prefs.restoredFor == FirebaseAuth.instance.currentUser?.uid;
+
+  Future<void> _push() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
     if (_prefs.restoredFor != uid) {
       try {
+        // A sign-out that was cut short must not hand one person's entries to
+        // the next.
+        if (_prefs.restoredFor != null) await _wipe();
+        await _repository.adoptOldEntries();
         await _pull(uid);
       } catch (e) {
         debugPrint('Restore failed: $e');
-        return 0;
+        return;
       }
     }
 
-    var synced = 0;
     for (final capture in await _isar.getUnsynced()) {
+      if (FirebaseAuth.instance.currentUser?.uid != uid) return;
       _emit('Syncing...');
       try {
         await _pushOne(capture);
-        synced++;
       } catch (e) {
         if (e is ApiException && e.statusCode == 410) {
           // Already deleted from another phone.
@@ -98,15 +144,11 @@ class SyncService {
     }
     if (_prefs.isProfileDirty) {
       try {
-        // Cleared first: a change made during the upload marks it dirty again.
-        await _prefs.setProfileDirty(false);
-        await _api.saveProfile(_prefs.exportProfile());
+        await _syncProfile();
       } catch (e) {
-        await _prefs.setProfileDirty(true);
         debugPrint('Profile sync failed: $e');
       }
     }
-    return synced;
   }
 
   Future<void> _pushOne(CaptureEvent capture) async {
@@ -137,14 +179,14 @@ class SyncService {
   /// Send a recording to the AI and fill in the entry.
   Future<CaptureEvent?> transcribe(CaptureEvent capture) async {
     final result = await _api.uploadVoice(
-      capture.audioPath!,
+      await localFile(capture.audioPath!),
       clientId: capture.remoteId!,
       createdAt: capture.createdAt,
     );
     final updated = await _repository.applyTranscription(capture.id, result);
     final amount = updated?.amount ?? 0;
     if (updated != null && updated.isExpense && amount > 0) {
-      await NotificationService().showExpenseNotification(
+      await NotificationService().announceExpense(
         title: updated.rawText ?? 'Expense',
         amount: amount,
         category: updated.category ?? 'General',
@@ -159,38 +201,55 @@ class SyncService {
     return updated;
   }
 
+  static String? _cut(String? text, int limit) =>
+      text == null || text.length <= limit ? text : text.substring(0, limit);
+
   Map<String, dynamic> _toJson(CaptureEvent c) => {
-        'title': (c.rawText?.trim().isNotEmpty ?? false) ? c.rawText : 'Expense',
+        // Cut to the server's limits: a rejected entry would never sync.
+        'title': (c.rawText?.trim().isNotEmpty ?? false)
+            ? _cut(c.rawText, 500)
+            : 'Expense',
         'amount': c.amount,
         'currency': c.currency,
-        'category': c.category,
-        'merchant': c.merchant,
-        'payment_source': c.paymentSource,
+        'category': _cut(c.category, 100),
+        'merchant': _cut(c.merchant, 200),
+        'payment_source': _cut(c.paymentSource, 100),
+        'balance_account': _cut(c.balanceAccount, 100),
         'transaction_type': c.transactionType.name,
-        'paid_by': c.paidBy,
-        'related_note': c.relatedExpenseNote,
+        'paid_by': _cut(c.paidBy, 200),
+        'related_note': _cut(c.relatedExpenseNote, 500),
         'source': c.audioPath != null ? 'voice' : 'manual',
         'created_at': c.createdAt.toUtc().toIso8601String(),
       };
 
-  /// Bring back this person's settings and history from the server.
-  Future<void> restore() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    await _pull(uid);
-    await _refreshCount();
+  Future<void> _pull(String uid) async {
+    final remote = await _api.fetchExpenses();
+    await _syncProfile(firstTime: _prefs.restoredFor != uid);
+    await CaptureRepository.serialized(() async {
+      await _merge(remote);
+      await _repository.refreshWidget();
+    });
+    await _prefs.setRestoredFor(uid);
   }
 
-  Future<void> _pull(String uid) async {
-    final profile = await _api.fetchProfile();
-    // Unsent changes win, except on a phone that never had the saved copy.
-    if (profile != null &&
-        (!_prefs.isProfileDirty || _prefs.restoredFor != uid)) {
-      await _prefs.importProfile(profile);
-    }
-    final remote = await _api.fetchExpenses();
-    await CaptureRepository.serialized(() => _merge(remote));
-    await _prefs.setRestoredFor(uid);
+  /// Combine this phone's settings and balances with the server's copy.
+  Future<void> _syncProfile({bool firstTime = false}) async {
+    final fetched = await _api.fetchProfile();
+    final revisions = [...?(fetched?['_revisions'] as List?)];
+    await _repository.mergeProfile(fetched, revisions, firstTime: firstTime);
+
+    if (!_prefs.isProfileDirty) return;
+    final profile = _prefs.exportProfile();
+    final revision = const Uuid().v4();
+    // Noted before sending. If the reply is lost, the next sync finds the
+    // revision on the server and doesn't count these changes twice.
+    await _prefs.setProfileUpload({'rev': revision, 'profile': profile});
+    await _api.saveProfile({
+      ...profile,
+      '_revisions': [...revisions.reversed.take(19).toList().reversed, revision],
+    });
+    await _prefs.setProfileBase(profile);
+    await _prefs.setProfileUpload(null);
   }
 
   /// Entries changed here and not yet sent win over the server's version.
@@ -199,10 +258,24 @@ class SyncService {
       for (final c in await _isar.getAllRows())
         if (c.remoteId != null) c.remoteId!: c,
     };
+    // Saved by an older version, which kept no shared id.
+    final old = [
+      for (final c in await _isar.getAllRows())
+        if (c.remoteId == null) c,
+    ];
     final upserts = <CaptureEvent>[];
     for (final data in remote) {
-      final local = rows.remove(data['id']);
+      final createdAt = DateTime.parse(data['created_at']).toLocal();
+      var local = rows.remove(data['id']);
       if (local != null && local.syncState != SyncState.synced) continue;
+      if (local == null) {
+        final twin = old.indexWhere((c) =>
+            c.rawText == data['title'] &&
+            c.amount == (data['amount'] as num?)?.toDouble() &&
+            c.createdAt.difference(createdAt).abs() <
+                const Duration(minutes: 10));
+        if (twin != -1) local = old.removeAt(twin);
+      }
       final source = data['payment_source'] as String?;
       upserts.add((local ?? CaptureEvent())
         ..remoteId = data['id']
@@ -212,13 +285,14 @@ class SyncService {
         ..category = data['category']
         ..merchant = data['merchant']
         ..paymentSource = source
-        ..balanceAccount = local?.balanceAccount ?? _prefs.resolveAccount(source)
+        // Never guessed: undoing a change that was not made invents money.
+        ..balanceAccount = data['balance_account'] ?? local?.balanceAccount
         ..transactionType = data['transaction_type'] == 'income'
             ? TransactionType.income
             : TransactionType.expense
         ..paidBy = data['paid_by']
         ..relatedExpenseNote = data['related_note']
-        ..createdAt = DateTime.parse(data['created_at']).toLocal()
+        ..createdAt = createdAt
         ..status = CaptureStatus.parsed
         ..syncState = SyncState.synced);
     }
@@ -232,18 +306,20 @@ class SyncService {
   /// Remove this person's data from the phone.
   Future<void> clearLocalData() async {
     await _running;
-    await _isar.clear();
-    await _prefs.clearProfile();
+    await _wipe();
     await _refreshCount();
   }
 
-  Future<int> manualSync() async {
-    if (!await isOnline()) {
-      _emit("You're offline", isError: true);
-      return 0;
+  Future<void> _wipe() async {
+    for (final c in await _isar.getAllRows()) {
+      await deleteLocalFiles([c.audioPath, c.imagePath]);
     }
-    return syncPendingCaptures();
+    await _isar.clear();
+    await _prefs.clearProfile();
+    await WidgetService().clearWidgetData();
+    await NotificationService().refreshSchedule();
   }
+
 }
 
 class SyncStatus {
