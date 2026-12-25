@@ -250,7 +250,15 @@ def capture_voice(
 @app.get("/expenses")
 def list_expenses(user_id: User, expenses: Expenses):
     docs = expenses.find({"user_id": user_id, "deleted": {"$ne": True}}).sort("created_at", DESCENDING)
-    items = [serialize(doc) for doc in docs]
+    items = []
+    for doc in docs:
+        if not doc.get("client_id"):  # from before the app chose the ids
+            doc = expenses.find_one_and_update(
+                {"_id": doc["_id"]},
+                {"$set": {"client_id": str(uuid4())}},
+                return_document=ReturnDocument.AFTER,
+            )
+        items.append(serialize(doc))
     return {"expenses": items, "count": len(items)}
 
 
@@ -293,17 +301,24 @@ def delete_expense(client_id: UUID, user_id: User, expenses: Expenses):
 @app.get("/profile")
 def get_profile(user_id: User, expenses: Expenses):
     doc = profiles(expenses).find_one({"_id": user_id})
-    return {"profile": doc["profile"] if doc else None}
+    if doc is None:
+        return {"profile": None, "revision": None}
+    return {"profile": doc["profile"], "revision": doc.get("revision")}
 
 
 @app.put("/profile")
 def save_profile(body: Profile, user_id: User, expenses: Expenses):
-    profiles(expenses).replace_one(
-        {"_id": user_id},
-        {"_id": user_id, "profile": body.profile, "updated_at": now()},
-        upsert=True,
-    )
-    return {"saved": True}
+    """Replace the profile, unless another phone saved one in the meantime."""
+    revision = str(uuid4())
+    try:
+        profiles(expenses).replace_one(
+            {"_id": user_id, "revision": body.seen},
+            {"_id": user_id, "profile": body.profile, "revision": revision, "updated_at": now()},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(409, "The profile has changed, fetch it again")
+    return {"saved": True, "revision": revision}
 
 
 @app.delete("/account/data")

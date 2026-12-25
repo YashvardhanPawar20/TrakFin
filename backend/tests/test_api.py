@@ -182,3 +182,19 @@ def test_claiming_legacy_data(client, expenses):
     for item in client.get("/expenses", headers=ALICE).json()["expenses"]:
         r = client.delete(f"/expenses/{item['id']}", headers=ALICE)
         assert r.json() == {"deleted": True}
+
+
+def test_profile_from_an_outdated_copy_is_refused(client):
+    first = client.put("/profile", headers=ALICE, json={"profile": {"a": 1}}).json()["revision"]
+    assert client.put("/profile", headers=ALICE, json={"profile": {"a": 2}}).status_code == 409
+    ok = client.put("/profile", headers=ALICE, json={"profile": {"a": 3}, "seen": first})
+    assert ok.status_code == 200
+    assert client.put("/profile", headers=ALICE, json={"profile": {"a": 4}, "seen": first}).status_code == 409
+    assert client.get("/profile", headers=ALICE).json()["profile"] == {"a": 3}
+
+
+def test_older_expenses_get_an_id_that_can_be_edited(client, expenses):
+    expenses.insert_one({"user_id": "alice", "title": "Tea", "amount": 20, "created_at": main.now()})
+    item = client.get("/expenses", headers=ALICE).json()["expenses"][0]
+    assert client.get("/expenses", headers=ALICE).json()["expenses"][0]["id"] == item["id"]
+    assert client.delete(f"/expenses/{item['id']}", headers=ALICE).json()["deleted"]

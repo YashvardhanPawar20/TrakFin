@@ -8,6 +8,7 @@ import '../services/preferences_service.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/account_sheets.dart';
+import '../widgets/live_captures.dart';
 import '../widgets/ui.dart';
 import 'notifications_screen.dart';
 
@@ -18,7 +19,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen> with LiveCaptures {
   final _prefs = PreferencesService();
   bool _signingOut = false;
 
@@ -101,7 +102,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _row(
                 accountIcon(a['type']),
                 a['name'],
-                money((a['balance'] as num).toDouble()),
+                money((captures ?? []).balanceOf(a)),
                 trailing: IconButton(
                   onPressed: () => _removeAccount(a),
                   tooltip: 'Remove ${a['name']}',
@@ -242,7 +243,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _signingOut = true);
     final sync = SyncService();
     // Last chance to back up; whatever is left gets named in the question.
-    await sync.syncPendingCaptures();
+    await sync
+        .syncPendingCaptures()
+        .timeout(const Duration(seconds: 10), onTimeout: () {});
+    await sync.countPending();
     if (!mounted) return;
     final left = sync.pendingCount;
     final unsaved = left > 0 || _prefs.isProfileDirty;

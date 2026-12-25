@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -79,7 +80,8 @@ class _RecordScreenState extends State<RecordScreen>
   }
 
   void _onVoiceRequested() {
-    if (!voiceRequested.value) return;
+    // While the last note is being understood, this waits for _changed.
+    if (!voiceRequested.value || _capture.phase == CapturePhase.thinking) return;
     voiceRequested.value = false;
     _capture.start(); // does nothing if it is already listening
   }
@@ -87,6 +89,11 @@ class _RecordScreenState extends State<RecordScreen>
   void _changed() {
     if (_capture.phase == CapturePhase.done) HapticFeedback.lightImpact();
     setState(() {});
+    if (voiceRequested.value) scheduleMicrotask(_afterChange);
+  }
+
+  void _afterChange() {
+    if (mounted) _onVoiceRequested();
   }
 
   @override

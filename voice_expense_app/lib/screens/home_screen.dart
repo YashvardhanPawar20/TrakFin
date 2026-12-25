@@ -50,7 +50,9 @@ class _HomeScreenState extends State<HomeScreen> with LiveCaptures {
     if (!mounted) return;
     final left = _sync.pendingCount;
     toast(context,
-        left == 0 ? 'Everything is synced' : "Couldn't reach the server. Still saved here");
+        left == 0 && !_sync.lastSyncFailed
+            ? 'Everything is synced'
+            : "Couldn't reach the server. Your entries are safe here");
   }
 
   @override

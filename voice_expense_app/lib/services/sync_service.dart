@@ -34,6 +34,9 @@ class SyncService {
   bool _pushWanted = false;
   bool _fetchWanted = false;
   int _pendingCount = 0;
+
+  /// Whether the last sync could not finish, even with nothing left to send.
+  bool lastSyncFailed = false;
   int get pendingCount => _pendingCount;
 
   void init() {
@@ -41,7 +44,7 @@ class SyncService {
         Connectivity().onConnectivityChanged.listen((results) async {
       if (_online(results)) await syncPendingCaptures();
     });
-    _refreshCount();
+    countPending();
   }
 
   bool _online(List<ConnectivityResult> results) =>
@@ -50,7 +53,7 @@ class SyncService {
   Future<bool> isOnline() async =>
       _online(await Connectivity().checkConnectivity());
 
-  Future<void> _refreshCount() async {
+  Future<void> countPending() async {
     _pendingCount = (await _isar.getUnsynced()).length;
     _emit(_pendingCount > 0 ? '$_pendingCount waiting to sync' : 'All synced');
   }
@@ -78,6 +81,7 @@ class SyncService {
 
   Future<void> _run() async {
     await null; // so _running is set before any of this can finish
+    lastSyncFailed = false;
     try {
       while (_pushWanted) {
         final fetch = _fetchWanted;
@@ -87,11 +91,12 @@ class SyncService {
         if (fetch && wasRestored) await _fetch();
       }
     } catch (e) {
+      lastSyncFailed = true;
       debugPrint('Sync stopped: $e');
     } finally {
       _running = null;
     }
-    await _refreshCount();
+    await countPending();
   }
 
   Future<void> _fetch() async {
@@ -100,6 +105,7 @@ class SyncService {
     try {
       await _pull(uid);
     } catch (e) {
+      lastSyncFailed = true;
       debugPrint('Fetch failed: $e');
     }
   }
@@ -120,6 +126,7 @@ class SyncService {
         await _repository.adoptOldEntries();
         await _pull(uid);
       } catch (e) {
+        lastSyncFailed = true;
         debugPrint('Restore failed: $e');
         return;
       }
@@ -136,16 +143,21 @@ class SyncService {
           await _repository.dropCapture(capture.id);
           continue;
         }
+        lastSyncFailed = true;
         debugPrint('Sync failed for ${capture.id}: $e');
         await _isar.updateCapture(capture.id, (c) {
           if (c.syncState == SyncState.pending) c.syncState = SyncState.failed;
         });
+        // No reply at all: the rest would only wait for the same timeout.
+        if (e is! ApiException) return;
       }
     }
+    await _repository.refreshWidget();
     if (_prefs.isProfileDirty) {
       try {
-        await _syncProfile();
+        await _syncProfile(uid);
       } catch (e) {
+        lastSyncFailed = true;
         debugPrint('Profile sync failed: $e');
       }
     }
@@ -222,38 +234,60 @@ class SyncService {
         'created_at': c.createdAt.toUtc().toIso8601String(),
       };
 
-  Future<void> _pull(String uid) async {
-    final remote = await _api.fetchExpenses();
-    await _syncProfile(firstTime: _prefs.restoredFor != uid);
-    await CaptureRepository.serialized(() async {
-      await _merge(remote);
-      await _repository.refreshWidget();
-    });
-    await _prefs.setRestoredFor(uid);
+  /// Stop if the person signed out while the server was replying.
+  void _stillSignedIn(String uid) {
+    if (FirebaseAuth.instance.currentUser?.uid != uid) {
+      throw StateError('Signed out during sync');
+    }
   }
 
-  /// Combine this phone's settings and balances with the server's copy.
-  Future<void> _syncProfile({bool firstTime = false}) async {
-    final fetched = await _api.fetchProfile();
-    final revisions = [...?(fetched?['_revisions'] as List?)];
-    await _repository.mergeProfile(fetched, revisions, firstTime: firstTime);
-
-    if (!_prefs.isProfileDirty) return;
-    final profile = _prefs.exportProfile();
-    final revision = const Uuid().v4();
-    // Noted before sending. If the reply is lost, the next sync finds the
-    // revision on the server and doesn't count these changes twice.
-    await _prefs.setProfileUpload({'rev': revision, 'profile': profile});
-    await _api.saveProfile({
-      ...profile,
-      '_revisions': [...revisions.reversed.take(19).toList().reversed, revision],
+  Future<void> _pull(String uid) async {
+    final known = {
+      for (final c in await _isar.getAllRows())
+        if (c.syncState == SyncState.synced) c.remoteId,
+    };
+    final remote = await _api.fetchExpenses();
+    await _syncProfile(uid);
+    await CaptureRepository.serialized(() async {
+      _stillSignedIn(uid);
+      await _merge(remote, known);
+      await _repository.refreshWidget();
     });
-    await _prefs.setProfileBase(profile);
-    await _prefs.setProfileUpload(null);
+    if (isRestored) return;
+    _stillSignedIn(uid);
+    await _prefs.setRestoredFor(uid);
+    try {
+      await NotificationService().refreshSchedule();
+    } catch (e) {
+      debugPrint('Could not set the reminders: $e');
+    }
+  }
+
+  /// Combine this phone's settings and accounts with the server's copy.
+  Future<void> _syncProfile(String uid) async {
+    for (var attempt = 1;; attempt++) {
+      final fetched = await _api.fetchProfile();
+      _stillSignedIn(uid);
+      await _repository.mergeProfile(fetched.profile);
+      if (!_prefs.isProfileDirty) return;
+
+      final profile = _prefs.exportProfile();
+      try {
+        await _api.saveProfile(profile, seen: fetched.revision);
+        _stillSignedIn(uid);
+        return await _prefs.setProfileBase(profile);
+      } on ApiException catch (e) {
+        // Another phone saved first: merge with what it wrote.
+        if (e.statusCode != 409 || attempt == 3) rethrow;
+      }
+    }
   }
 
   /// Entries changed here and not yet sent win over the server's version.
-  Future<void> _merge(List<Map<String, dynamic>> remote) async {
+  /// Only entries in [known], synced before the list was fetched, can have been
+  /// deleted elsewhere; a newer one is simply not in the list yet.
+  Future<void> _merge(
+      List<Map<String, dynamic>> remote, Set<String?> known) async {
     final rows = {
       for (final c in await _isar.getAllRows())
         if (c.remoteId != null) c.remoteId!: c,
@@ -277,6 +311,8 @@ class SyncService {
         if (twin != -1) local = old.removeAt(twin);
       }
       final source = data['payment_source'] as String?;
+      final account =
+          data['balance_account'] as String? ?? local?.balanceAccount;
       upserts.add((local ?? CaptureEvent())
         ..remoteId = data['id']
         ..rawText = data['title']
@@ -285,8 +321,8 @@ class SyncService {
         ..category = data['category']
         ..merchant = data['merchant']
         ..paymentSource = source
-        // Never guessed: undoing a change that was not made invents money.
-        ..balanceAccount = data['balance_account'] ?? local?.balanceAccount
+        // Never guessed: the account may be newer than the entry.
+        ..balanceAccount = account
         ..transactionType = data['transaction_type'] == 'income'
             ? TransactionType.income
             : TransactionType.expense
@@ -294,32 +330,40 @@ class SyncService {
         ..relatedExpenseNote = data['related_note']
         ..createdAt = createdAt
         ..status = CaptureStatus.parsed
-        ..syncState = SyncState.synced);
+        // Tell the server about a link only this phone knows.
+        ..syncState = account == data['balance_account']
+            ? SyncState.synced
+            : SyncState.pending);
     }
     final removed = [
       for (final c in rows.values)
-        if (c.syncState == SyncState.synced) c.id,
+        if (c.syncState == SyncState.synced && known.contains(c.remoteId)) c,
     ];
-    await _isar.applyRemote(upserts, removed);
+    for (final c in removed) {
+      await deleteLocalFiles([c.audioPath, c.imagePath]);
+    }
+    await _isar.applyRemote(upserts, [for (final c in removed) c.id]);
   }
 
   /// Remove this person's data from the phone.
   Future<void> clearLocalData() async {
-    await _running;
+    // Not waiting for a sync in progress, which could take a minute. It checks
+    // who is signed in before it writes anything.
     await _wipe();
-    await _refreshCount();
+    await countPending();
   }
 
   Future<void> _wipe() async {
-    for (final c in await _isar.getAllRows()) {
-      await deleteLocalFiles([c.audioPath, c.imagePath]);
-    }
     await _isar.clear();
     await _prefs.clearProfile();
-    await WidgetService().clearWidgetData();
-    await NotificationService().refreshSchedule();
+    await deleteAllCaptureFiles();
+    try {
+      await WidgetService().clearWidgetData();
+      await NotificationService().refreshSchedule();
+    } catch (e) {
+      debugPrint('Could not clear the widget or reminders: $e');
+    }
   }
-
 }
 
 class SyncStatus {

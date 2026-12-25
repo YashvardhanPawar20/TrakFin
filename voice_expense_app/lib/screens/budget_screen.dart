@@ -22,7 +22,7 @@ class _BudgetScreenState extends State<BudgetScreen> with LiveCaptures {
     final c = context.tf;
     final accounts = prefs.accounts;
     final total = accounts.fold<double>(
-        0, (sum, a) => sum + (a['balance'] as num).toDouble());
+        0, (sum, a) => sum + (captures ?? []).balanceOf(a));
     final now = DateTime.now();
     final tomorrow = addDays(dayOf(now), 1);
     final all = captures ?? [];
@@ -105,7 +105,7 @@ class _BudgetScreenState extends State<BudgetScreen> with LiveCaptures {
   Widget _account(Map<String, dynamic> a) {
     final c = context.tf;
     final type = a['type'] as String;
-    final balance = (a['balance'] as num).toDouble();
+    final balance = (captures ?? []).balanceOf(a);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
       child: Row(

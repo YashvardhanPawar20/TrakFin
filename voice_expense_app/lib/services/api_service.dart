@@ -91,9 +91,16 @@ class ApiService {
     return (data['expenses'] as List).cast<Map<String, dynamic>>();
   }
 
-  Future<Map<String, dynamic>?> fetchProfile() async =>
-      (await _send(_json('GET', '/profile')))['profile'];
+  Future<({Map<String, dynamic>? profile, String? revision})>
+      fetchProfile() async {
+    final data = await _send(_json('GET', '/profile'));
+    return (
+      profile: data['profile'] as Map<String, dynamic>?,
+      revision: data['revision'] as String?,
+    );
+  }
 
-  Future<void> saveProfile(Map<String, dynamic> profile) =>
-      _send(_json('PUT', '/profile', {'profile': profile}));
+  /// Fails with 409 if the server's copy is no longer the one [seen].
+  Future<void> saveProfile(Map<String, dynamic> profile, {String? seen}) =>
+      _send(_json('PUT', '/profile', {'profile': profile, 'seen': seen}));
 }

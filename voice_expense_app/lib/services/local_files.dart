@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Where a saved recording or bill is now. iOS moves the app's folder on
@@ -14,8 +15,23 @@ Future<void> deleteLocalFiles(Iterable<String?> saved) async {
   for (final path in saved.nonNulls) {
     try {
       await File(await localFile(path)).delete();
-    } on FileSystemException {
+    } catch (_) {
       // Already gone.
     }
+  }
+}
+
+/// Every recording and bill, including any whose entry is already gone.
+Future<void> deleteAllCaptureFiles() async {
+  final ours = RegExp(r'^(capture_\d+\.m4a|bill_\d+\.jpg)$');
+  try {
+    final folder = await getApplicationDocumentsDirectory();
+    await for (final file in folder.list()) {
+      if (file is File && ours.hasMatch(file.path.split('/').last)) {
+        await file.delete();
+      }
+    }
+  } catch (e) {
+    debugPrint('Could not delete recordings and bills: $e');
   }
 }

@@ -27,7 +27,7 @@ class ExpenseWrite(BaseModel):
     category: Optional[str] = Field(default=None, max_length=100)
     merchant: Optional[str] = Field(default=None, max_length=200)
     payment_source: Optional[str] = Field(default=None, max_length=100)
-    # The account whose balance the app changed, so a delete can undo it.
+    # Id of the account this entry counts towards, if any.
     balance_account: Optional[str] = Field(default=None, max_length=100)
     transaction_type: Literal["expense", "income"] = "expense"
     paid_by: Optional[str] = Field(default=None, max_length=200)
@@ -40,3 +40,5 @@ class Profile(BaseModel):
     """The app's accounts, budgets and preferences, restored on a new phone."""
 
     profile: dict[str, Any] = Field(max_length=50)
+    # The revision this copy was merged from; none if there was no profile yet.
+    seen: Optional[str] = Field(default=None, max_length=64)

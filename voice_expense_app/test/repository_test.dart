@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
 import 'package:voice_expense_app/models/capture_event.dart';
+import 'package:voice_expense_app/models/spending.dart';
 import 'package:voice_expense_app/repositories/capture_repository.dart';
 import 'package:voice_expense_app/services/isar_service.dart';
 import 'package:voice_expense_app/services/preferences_service.dart';
@@ -28,7 +29,8 @@ void main() {
   late PreferencesService prefs;
   late Directory folder;
 
-  double balance() => (prefs.accounts.single['balance'] as num).toDouble();
+  Future<double> balance([int account = 0]) async =>
+      (await isar.getAllCaptures()).balanceOf(prefs.accounts[account]);
 
   Future<CaptureEvent> lunch([double amount = 200]) => repository.saveManual(
       title: 'Lunch', amount: amount, category: 'Food', paymentSource: 'HDFC');
@@ -57,13 +59,13 @@ void main() {
 
   test('a balance follows an entry through adding, editing and deleting', () async {
     final entry = await lunch();
-    expect(balance(), 800);
+    expect(await balance(), 800);
     await repository.updateCapture(entry.id, amount: 300);
-    expect(balance(), 700);
+    expect(await balance(), 700);
     await repository.deleteCapture(entry.id);
-    expect(balance(), 1000);
+    expect(await balance(), 1000);
     await repository.deleteCapture(entry.id);
-    expect(balance(), 1000, reason: 'deleting twice must refund once');
+    expect(await balance(), 1000, reason: 'deleting twice must refund once');
   });
 
   test('a deleted entry is hidden but still waits to reach the server', () async {
@@ -75,7 +77,7 @@ void main() {
 
   test('entries saved at the same moment all count', () async {
     await Future.wait([for (var i = 0; i < 10; i++) lunch(10)]);
-    expect(balance(), 900);
+    expect(await balance(), 900);
   });
 
   test('a recording answered twice changes the balance once', () async {
@@ -91,23 +93,23 @@ void main() {
       repository.applyTranscription(note.id, answer),
       repository.applyTranscription(note.id, answer),
     ]);
-    expect(balance(), 750);
+    expect(await balance(), 750);
   });
 
   test('a recording deleted during upload stays deleted', () async {
     final note = await repository.saveRecording('note.m4a');
     await repository.deleteCapture(note.id);
     expect(await repository.applyTranscription(note.id, {'amount': 9}), isNull);
-    expect(balance(), 1000);
+    expect(await balance(), 1000);
   });
 
   test('entries made before a restore count against the restored balance', () async {
     final saved = prefs.exportProfile();
     final entry = await lunch();
-    await repository.mergeProfile(saved, [], firstTime: true);
-    expect(balance(), 800);
+    await repository.mergeProfile(saved);
+    expect(await balance(), 800);
     await repository.deleteCapture(entry.id);
-    expect(balance(), 1000);
+    expect(await balance(), 1000);
   });
 
   test('the home-screen widget never shows a deleted entry', () async {
@@ -122,7 +124,7 @@ void main() {
         title: 'Auto', amount: 500, category: 'Transport', paymentSource: 'Paytm');
     await prefs.addAccount('Paytm', 'wallet', 2000);
     await repository.updateCapture(entry.id, title: 'Auto home', amount: 400);
-    expect(prefs.accounts.last['balance'], 2000);
+    expect(await balance(1), 2000);
   });
 
   test('entries from an older version are queued and keep their account', () async {
@@ -130,44 +132,64 @@ void main() {
     await repository.adoptOldEntries();
     final adopted = (await isar.getCapture(id))!;
     expect(adopted.syncState, SyncState.pending);
-    expect(adopted.balanceAccount, 'HDFC');
-    expect(balance(), 1000);
+    expect(adopted.balanceAccount, prefs.accounts.single['id']);
+    await repository.adoptOldEntries();
+    expect(await balance(), 1000);
   });
 
   group('two phones', () {
-    test('both phones\' spending counts', () async {
-      final shared = prefs.exportProfile();
+    late Map<String, dynamic> shared;
+    setUp(() async {
+      shared = prefs.exportProfile();
       await prefs.setProfileBase(shared);
-      await prefs.adjustBalance('HDFC', -100); // the other phone
-      await prefs.addAccount('Paytm', 'wallet', 50);
+    });
+
+    test('changes from both are kept', () async {
+      await prefs.addAccount('Paytm', 'wallet', 50); // on the other phone
       final other = prefs.exportProfile();
       await prefs.importProfile(shared);
 
-      await lunch(200);
       await prefs.setWeeklyBudget(900);
-      await repository.mergeProfile(other, [], firstTime: false);
-      expect(prefs.accounts.first['balance'], 700);
-      expect(prefs.accounts.last['name'], 'Paytm');
+      await prefs.addAccount('Cash', 'cash', 10);
+      await repository.mergeProfile(other);
+      expect(prefs.accounts.map((a) => a['name']), ['HDFC', 'Paytm', 'Cash']);
       expect(prefs.weeklyBudget, 900);
       expect(prefs.isProfileDirty, isTrue);
     });
 
-    test('an upload whose reply was lost is not counted twice', () async {
-      await prefs.setProfileBase(prefs.exportProfile());
-      await lunch(200);
-      final sent = prefs.exportProfile();
-      await prefs.setProfileUpload({'rev': 'r1', 'profile': sent});
-      await repository.mergeProfile(sent, ['r1'], firstTime: false);
-      expect(balance(), 800);
+    test('merging the same copy again changes nothing', () async {
+      await lunch();
+      for (var i = 0; i < 3; i++) {
+        await repository.mergeProfile(shared);
+      }
+      expect(await balance(), 800);
       expect(prefs.isProfileDirty, isFalse);
     });
 
+    test('an entry the other phone already deleted is refunded once', () async {
+      final entry = await lunch();
+      await repository.dropCapture(entry.id);
+      await repository.mergeProfile(shared);
+      expect(await balance(), 1000);
+    });
+
     test('an account removed on one phone stays removed', () async {
-      final shared = prefs.exportProfile();
-      await prefs.setProfileBase(shared);
       await prefs.removeAccount(prefs.accounts.single['id']);
-      await repository.mergeProfile(shared, [], firstTime: false);
+      await repository.mergeProfile(shared);
       expect(prefs.accounts, isEmpty);
     });
+  });
+
+  test('setting up again before a restore does not leave two of an account', () async {
+    final saved = prefs.exportProfile();
+    await prefs.clearProfile();
+    await prefs.addAccount('hdfc', 'bank', 5);
+    await prefs.addAccount('Paytm', 'wallet', 50);
+    final entry = await lunch();
+    await repository.mergeProfile(saved);
+    expect(prefs.accounts.map((a) => a['name']), ['HDFC', 'Paytm']);
+    expect((await isar.getCapture(entry.id))!.balanceAccount,
+        prefs.accounts.first['id']);
+    expect(await balance(), 800);
   });
 }

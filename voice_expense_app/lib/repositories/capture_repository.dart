@@ -2,8 +2,10 @@ import 'package:uuid/uuid.dart';
 
 import '../models/capture_event.dart';
 import '../services/isar_service.dart';
+import '../services/local_files.dart';
 import '../services/preferences_service.dart';
 import '../services/widget_service.dart';
+import 'package:flutter/foundation.dart';
 
 class CaptureRepository {
   final IsarService _isar = IsarService();
@@ -12,8 +14,8 @@ class CaptureRepository {
 
   static Future<void> _queue = Future.value();
 
-  /// Run changes one at a time: each reads a balance and writes it back, so
-  /// two at once could lose an update or count an entry twice.
+  /// Run changes one at a time: each reads an entry and writes it back, so two
+  /// at once could undo one another.
   static Future<T> serialized<T>(Future<T> Function() change) {
     final result = _queue.then((_) => change());
     _queue = result.then<void>((_) {}, onError: (_) {});
@@ -42,7 +44,7 @@ class CaptureRepository {
       ..createdAt = DateTime.now()
       ..status = CaptureStatus.parsed
       ..syncState = SyncState.pending;
-    await _applyBalance(capture);
+    _countTowardsAccount(capture);
     capture.id = await _isar.saveCapture(capture);
     await refreshWidget();
     return capture;
@@ -88,10 +90,10 @@ class CaptureRepository {
       ..syncState = SyncState.synced;
     if (spokenSource != null && spokenSource.isNotEmpty) {
       capture.paymentSource =
-          _prefs.resolveAccount(spokenSource) ?? spokenSource;
+          _prefs.resolveAccount(spokenSource)?['name'] ?? spokenSource;
     }
     // The server only knows what was said; tell it the account actually used.
-    await _applyBalance(capture);
+    _countTowardsAccount(capture);
     if (capture.paymentSource != spokenSource ||
         capture.balanceAccount != null) {
       capture.syncState = SyncState.pending;
@@ -109,7 +111,7 @@ class CaptureRepository {
   }) => serialized(() async {
     final capture = await _isar.getCapture(id);
     if (capture == null) return;
-    final before = _signed(capture);
+    final wasEmpty = (capture.amount ?? 0) == 0;
     capture
       ..rawText = title ?? capture.rawText
       ..amount = amount ?? capture.amount
@@ -118,12 +120,9 @@ class CaptureRepository {
       ..syncState = SyncState.pending;
     // Typing the amount in settles a recording the AI never got to.
     if (amount != null) capture.status = CaptureStatus.parsed;
-    if (capture.balanceAccount case final account?) {
-      await _prefs.adjustBalance(account, _signed(capture) - before);
-    } else if (before == 0) {
-      // Otherwise it was logged before its account existed: leave the balance.
-      await _applyBalance(capture);
-    }
+    // Any other entry without an account was logged before the account existed,
+    // so its starting balance already allows for it.
+    if (wasEmpty) _countTowardsAccount(capture);
     await _isar.saveCapture(capture);
     await refreshWidget();
   });
@@ -132,9 +131,11 @@ class CaptureRepository {
   Future<void> deleteCapture(int id) => serialized(() async {
     final capture = await _isar.getCapture(id);
     if (capture == null || capture.isDeleted) return;
-    await _reverseBalance(capture);
-    if (capture.remoteId == null) return _isar.deleteCapture(id);
+    await deleteLocalFiles([capture.audioPath, capture.imagePath]);
     capture
+      ..remoteId ??= const Uuid().v4()
+      ..audioPath = null
+      ..imagePath = null
       ..isDeleted = true
       ..syncState = SyncState.pending;
     await _isar.saveCapture(capture);
@@ -145,7 +146,7 @@ class CaptureRepository {
   Future<void> dropCapture(int id) => serialized(() async {
     final capture = await _isar.getCapture(id);
     if (capture == null) return;
-    await _reverseBalance(capture);
+    await deleteLocalFiles([capture.audioPath, capture.imagePath]);
     await _isar.deleteCapture(id);
     await refreshWidget();
   });
@@ -153,80 +154,89 @@ class CaptureRepository {
   Future<void> attachBill(int captureId, String imagePath) =>
       _isar.attachBill(captureId, imagePath);
 
-  /// Bring in the server's settings and balances, keeping changes made here.
-  Future<void> mergeProfile(
-    Map<String, dynamic>? fetched,
-    List<Object?> revisions, {
-    required bool firstTime,
-  }) => serialized(() async {
-    final upload = _prefs.profileUpload;
-    if (upload != null) {
-      if (revisions.contains(upload['rev'])) {
-        await _prefs.setProfileBase(upload['profile']);
-      }
-      await _prefs.setProfileUpload(null);
-    }
-    if (fetched == null) return;
-    final remote = PreferencesService.tidyProfile(fetched);
-    final base = _prefs.profileBase;
-    if (!firstTime && base != null) {
-      final merged = PreferencesService.mergeProfiles(
-        base: base,
-        local: _prefs.exportProfile(),
-        remote: remote,
-      );
-      await Future.wait([
-        _prefs.importProfile(merged),
-        _prefs.setProfileBase(remote),
-      ]);
-      return;
-    }
-    await _prefs.importProfile(remote);
-    await _prefs.setProfileBase(remote);
-    // The saved balances don't yet include entries made here before this.
-    for (final capture in await _isar.getUnsynced()) {
-      if (capture.isDeleted) continue;
-      capture.balanceAccount = null;
-      if (capture.remoteId != null) await _applyBalance(capture);
-      await _isar.saveCapture(capture);
-    }
-  });
+  /// Bring in the server's settings and accounts, keeping changes made here.
+  Future<void> mergeProfile(Map<String, dynamic>? fetched) =>
+      serialized(() async {
+        if (fetched == null) return;
+        final base = _prefs.profileBase;
+        final remote = PreferencesService.tidyProfile(fetched);
+        final merged = PreferencesService.mergeProfiles(
+          base: base,
+          local: _prefs.exportProfile(),
+          remote: remote,
+        );
+        await Future.wait([
+          _prefs.importProfile(merged),
+          _prefs.setProfileBase(remote),
+        ]);
+        if (base == null) await _joinSameAccounts();
+      });
 
-  /// Entries from before logins existed have no shared id and were never sent
-  /// to anyone's account. Queue them, and note which balance they changed.
-  Future<void> adoptOldEntries() => serialized(() async {
+  /// Someone who set up again before their data was restored has "HDFC" twice.
+  /// Keep the restored one, which comes first, and move the entries over.
+  Future<void> _joinSameAccounts() async {
+    final kept = <String, Map<String, dynamic>>{};
+    final moved = <String, String>{};
+    for (final account in _prefs.accounts) {
+      final name = (account['name'] as String).trim().toLowerCase();
+      final first = kept.putIfAbsent(name, () => account);
+      if (first['id'] != account['id']) moved[account['id']] = first['id'];
+    }
+    if (moved.isEmpty) return;
     for (final capture in await _isar.getAllRows()) {
-      if (capture.remoteId != null || capture.amount == null) continue;
+      final target = moved[capture.balanceAccount];
+      if (target == null) continue;
       capture
-        ..balanceAccount ??= _prefs.resolveAccount(capture.paymentSource)
+        ..balanceAccount = target
         ..syncState = SyncState.pending;
       await _isar.saveCapture(capture);
     }
+    await _prefs.saveAccounts(kept.values.toList());
+  }
+
+  /// Entries from before logins existed have no shared id and were never sent
+  /// to anyone's account. Queue them, and link them to the account whose
+  /// balance they changed, raising its starting balance to match.
+  Future<void> adoptOldEntries() => serialized(() async {
+    final accounts = _prefs.accounts;
+    final ids = <String>{};
+    for (final a in accounts) {
+      // Two accounts added in the same instant used to get the same id.
+      if (!ids.add(a['id'])) a['id'] = const Uuid().v4();
+    }
+    await _prefs.saveAccounts(accounts);
+
+    final adopted = <CaptureEvent>[];
+    for (final capture in await _isar.getAllRows()) {
+      if (capture.remoteId != null || capture.amount == null) continue;
+      if (capture.balanceAccount == null) {
+        final id = _prefs.resolveAccount(capture.paymentSource)?['id'];
+        for (final a in accounts.where((a) => a['id'] == id)) {
+          a['balance'] = (a['balance'] as num) - capture.signedAmount;
+        }
+        capture.balanceAccount = id;
+      }
+      adopted.add(capture..syncState = SyncState.pending);
+    }
+    if (adopted.isEmpty) return;
+    await _prefs.saveAccounts(accounts);
+    await _isar.applyRemote(adopted, []);
   });
 
-  /// Keep the home-screen widget on the newest entry.
+  /// Keep the home-screen widget on the newest entry. The entry is already
+  /// saved, so a widget problem is only logged.
   Future<void> refreshWidget() async {
-    final all = await _isar.getAllCaptures();
-    final latest = all.where((c) => c.amount != null).firstOrNull;
-    await (latest == null
-        ? _widget.clearWidgetData()
-        : _widget.updateWidgetData(latest));
+    try {
+      final all = await _isar.getAllCaptures();
+      final latest = all.where((c) => c.amount != null).firstOrNull;
+      await (latest == null
+          ? _widget.clearWidgetData()
+          : _widget.updateWidgetData(latest));
+    } catch (e) {
+      debugPrint('Could not update the widget: $e');
+    }
   }
 
-  double _signed(CaptureEvent c) =>
-      c.isIncome ? (c.amount ?? 0) : -(c.amount ?? 0);
-
-  Future<void> _applyBalance(CaptureEvent capture) async {
-    final account = _prefs.resolveAccount(capture.paymentSource);
-    if (account == null || _signed(capture) == 0) return;
-    await _prefs.adjustBalance(account, _signed(capture));
-    capture.balanceAccount = account;
-  }
-
-  Future<void> _reverseBalance(CaptureEvent capture) async {
-    final account = capture.balanceAccount;
-    if (account == null) return;
-    await _prefs.adjustBalance(account, -_signed(capture));
-    capture.balanceAccount = null;
-  }
+  void _countTowardsAccount(CaptureEvent capture) => capture.balanceAccount =
+      _prefs.resolveAccount(capture.paymentSource)?['id'];
 }

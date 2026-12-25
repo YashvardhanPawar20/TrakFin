@@ -379,18 +379,31 @@ Future<bool> confirm(
     ) ??
     false;
 
-/// Money typed by hand. Some keyboards offer only a comma for decimals.
+/// Money typed by hand: commas may be grouping or, on some keyboards, the only
+/// decimal key, so they stay in the field and [parseAmount] decides.
 List<TextInputFormatter> amountInput({bool signed = false}) => [
-      TextInputFormatter.withFunction((_, value) {
-        final text = value.text
-            .replaceAll(RegExp(r',(?=\d{3}(\D|$))'), '') // pasted "1,250"
-            .replaceAll(',', '.');
-        return text.length == value.text.length
-            ? value.copyWith(text: text)
-            : TextEditingValue(
-                text: text,
-                selection: TextSelection.collapsed(offset: text.length));
-      }),
       FilteringTextInputFormatter.allow(
-          RegExp('^${signed ? '-?' : ''}\\d{0,10}\\.?\\d{0,2}')),
+          RegExp('^${signed ? '-?' : ''}[\\d.,]{0,16}')),
     ];
+
+/// "1,250", "1,00,000" and "1250.50" as well as "12,50" and "1.250,50".
+double? parseAmount(String text) {
+  final clean = text.trim();
+  final comma = clean.lastIndexOf(','), dot = clean.lastIndexOf('.');
+  String number;
+  if (comma != -1 && dot != -1) {
+    // Whichever comes last is the decimal.
+    number = comma > dot
+        ? clean.replaceAll('.', '').replaceAll(',', '.')
+        : clean.replaceAll(',', '');
+  } else if (comma != -1) {
+    final grouped =
+        clean.indexOf(',') != comma || clean.length - comma - 1 == 3;
+    number = clean.replaceAll(',', grouped ? '' : '.');
+  } else {
+    number = clean;
+  }
+  final value = double.tryParse(number);
+  if (value == null || value.abs() >= 1e10) return null;
+  return (value * 100).roundToDouble() / 100;
+}

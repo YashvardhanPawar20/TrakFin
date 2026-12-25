@@ -48,6 +48,14 @@ extension Spending on Iterable<CaptureEvent> {
     return totals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   }
 
+  /// What [account] holds now: its starting balance plus these entries.
+  double balanceOf(Map<String, dynamic> account) {
+    final total = where((c) => c.balanceAccount == account['id'])
+        .fold<double>((account['balance'] as num).toDouble(),
+            (sum, c) => sum + c.signedAmount);
+    return (total * 100).roundToDouble() / 100;
+  }
+
   Map<DateTime, double> spentByDay() {
     final totals = <DateTime, double>{};
     for (final c in where((c) => c.isExpense)) {

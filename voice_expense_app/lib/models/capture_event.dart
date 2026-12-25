@@ -13,7 +13,7 @@ class CaptureEvent {
   /// Deleted locally, but the server has not been told yet.
   bool isDeleted = false;
 
-  /// The account whose balance this entry changed, if any.
+  /// Id of the account this entry counts towards, if any.
   String? balanceAccount;
 
   String? rawText; // For typed or transcribed text
@@ -48,6 +48,10 @@ class CaptureEvent {
   // Helper to check if this is income
   bool get isIncome => transactionType == TransactionType.income;
   bool get isExpense => transactionType == TransactionType.expense;
+
+  /// What this entry does to a balance.
+  @ignore
+  double get signedAmount => isIncome ? (amount ?? 0) : -(amount ?? 0);
 
   /// Recorded, but not yet understood by the AI.
   bool get needsTranscription =>

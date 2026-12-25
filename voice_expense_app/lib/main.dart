@@ -121,8 +121,9 @@ class _GateState extends State<_Gate> {
                 return _home();
               }
               return _RestoreFailed(
-                onRetry: () =>
-                    setState(() => _restore = SyncService().refresh()),
+                onRetry: () => setState(() {
+                  _restore = SyncService().refresh();
+                }),
                 onContinue: () => setState(() => _setUpOffline = true),
               );
             },

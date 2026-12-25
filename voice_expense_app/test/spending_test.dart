@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voice_expense_app/models/spending.dart';
 import 'package:voice_expense_app/services/preferences_service.dart';
@@ -52,14 +51,14 @@ void main() {
     expect(line(260), startsWith("Past today's share"));
   });
 
-  testWidgets('a decimal comma is not dropped', (tester) async {
-    final field = TextEditingController();
-    await showScreen(tester,
-        Scaffold(body: TextField(controller: field, inputFormatters: amountInput())));
-    await tester.enterText(find.byType(TextField), '12,50');
-    expect(field.text, '12.50');
-    await tester.enterText(find.byType(TextField), '1,250');
-    expect(field.text, '1250');
+  test('amounts are read however the commas are used', () {
+    for (final (text, value) in [
+      ('1,250', 1250.0), ('1,00,000', 100000.0), ('1,250.50', 1250.5),
+      ('12,50', 12.5), ('12,5', 12.5), ('1.250,50', 1250.5), ('80', 80.0),
+      ('-99.5', -99.5), ('', null), ('1.2.3', null), (',', null),
+    ]) {
+      expect(parseAmount(text), value, reason: text);
+    }
   });
 
   group('accounts', () {
@@ -69,15 +68,22 @@ void main() {
     });
 
     test('a spoken name finds its account', () {
-      expect(prefs.resolveAccount('hdfc'), 'HDFC Savings');
-      expect(prefs.resolveAccount('Cash'), 'Wallet cash');
-      expect(prefs.resolveAccount('ICICI'), isNull);
+      expect(prefs.resolveAccount('hdfc')?['name'], 'HDFC Savings');
+      expect(prefs.resolveAccount('Cash')?['name'], 'Wallet cash');
+      expect(prefs.resolveAccount('Axis'), isNull);
       expect(prefs.resolveAccount(null), isNull);
     });
 
     test('cash never lands on a card with cash in its name', () async {
       await prefs.addAccount('Amex Cashback', 'credit', 0);
-      expect(prefs.resolveAccount('cash'), 'Wallet cash');
+      expect(prefs.resolveAccount('cash')?['name'], 'Wallet cash');
+    });
+
+    test('punctuation and scripts without spaces still match', () async {
+      await prefs.addAccount('ICICI-Salary', 'bank', 0);
+      await prefs.addAccount('三菱銀行', 'bank', 0);
+      expect(prefs.resolveAccount('icici')?['name'], 'ICICI-Salary');
+      expect(prefs.resolveAccount('三菱')?['name'], '三菱銀行');
     });
 
     test('an ambiguous name changes no balance', () async {

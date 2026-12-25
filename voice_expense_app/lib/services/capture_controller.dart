@@ -56,7 +56,11 @@ class CaptureController extends ChangeNotifier {
       final dir = await getApplicationDocumentsDirectory();
       if (_disposed) return;
       await _recorder.start(
-        const RecordConfig(numChannels: 1),
+        const RecordConfig(
+          numChannels: 1,
+          // A notification sound must not cut the sentence short.
+          audioInterruption: AudioInterruptionMode.none,
+        ),
         path:
             '${dir.path}/capture_${DateTime.now().millisecondsSinceEpoch}.m4a',
       );

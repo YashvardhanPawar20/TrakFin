@@ -30,6 +30,7 @@ class _AccountFormState extends State<_AccountForm> {
   final _balance = TextEditingController();
   String _type = 'bank';
   String? _error;
+  String? _balanceError;
 
   @override
   void dispose() {
@@ -43,10 +44,14 @@ class _AccountFormState extends State<_AccountForm> {
     if (name.isEmpty) {
       return setState(() => _error = 'Give the account a name');
     }
+    final balance = _balance.text.isEmpty ? 0.0 : parseAmount(_balance.text);
+    if (balance == null) {
+      return setState(() => _balanceError = 'Check this number');
+    }
     Navigator.pop(context, (
       name: name,
       type: _type,
-      balance: double.tryParse(_balance.text) ?? 0.0,
+      balance: balance,
     ));
   }
 
@@ -91,6 +96,7 @@ class _AccountFormState extends State<_AccountForm> {
             inputFormatters: amountInput(signed: true),
             decoration: InputDecoration(
               labelText: 'Balance right now',
+              errorText: _balanceError,
               prefixText: '${PreferencesService.getSymbol(widget.currency)} ',
             ),
           ),

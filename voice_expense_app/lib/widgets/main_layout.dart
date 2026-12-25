@@ -51,6 +51,7 @@ class _MainLayoutState extends State<MainLayout> {
     _recorderOpen = true;
     await openRecorder(context);
     _recorderOpen = false;
+    _onVoiceRequested(); // asked for while the recorder was closing
   }
 
   @override
