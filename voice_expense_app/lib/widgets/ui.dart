@@ -396,12 +396,10 @@ double? parseAmount(String text) {
     number = comma > dot
         ? clean.replaceAll('.', '').replaceAll(',', '.')
         : clean.replaceAll(',', '');
-  } else if (comma != -1) {
-    final grouped =
-        clean.indexOf(',') != comma || clean.length - comma - 1 == 3;
-    number = clean.replaceAll(',', grouped ? '' : '.');
+  } else if (RegExp(r'^-?[1-9]\d{0,2}([.,]\d{2,3})*[.,]\d{3}$').hasMatch(clean)) {
+    number = clean.replaceAll(RegExp('[.,]'), ''); // only thousands
   } else {
-    number = clean;
+    number = clean.replaceAll(',', '.');
   }
   final value = double.tryParse(number);
   if (value == null || value.abs() >= 1e10) return null;

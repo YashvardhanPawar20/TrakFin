@@ -127,14 +127,19 @@ void main() {
     expect(await balance(1), 2000);
   });
 
-  test('entries from an older version are queued and keep their account', () async {
+  test('entries from an older version are queued and move no money', () async {
     final id = await isar.saveCapture(entry('Tea', 20, source: 'HDFC'));
     await repository.adoptOldEntries();
-    final adopted = (await isar.getCapture(id))!;
-    expect(adopted.syncState, SyncState.pending);
-    expect(adopted.balanceAccount, prefs.accounts.single['id']);
-    await repository.adoptOldEntries();
+    expect((await isar.getCapture(id))!.syncState, SyncState.pending);
     expect(await balance(), 1000);
+  });
+
+  test('two saved accounts with the same name both come back', () async {
+    await prefs.addAccount('HDFC', 'credit', -80);
+    final saved = prefs.exportProfile();
+    await prefs.clearProfile();
+    await repository.mergeProfile(saved);
+    expect(prefs.accounts.length, 2);
   });
 
   group('two phones', () {

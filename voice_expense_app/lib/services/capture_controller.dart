@@ -37,7 +37,9 @@ class CaptureController extends ChangeNotifier {
   );
 
   StreamSubscription<Amplitude>? _amplitude;
+  StreamSubscription<RecordState>? _state;
   Timer? _limit;
+  Timer? _paused;
   bool _disposed = false;
 
   void _set(CapturePhase value) {
@@ -49,6 +51,7 @@ class CaptureController extends ChangeNotifier {
   Future<void> start() async {
     if (phase == CapturePhase.recording || phase == CapturePhase.thinking)
       return;
+    _set(CapturePhase.idle); // before the finished entry on screen goes away
     entry = null;
     levels.value = List.filled(barCount, 0);
     try {
@@ -58,8 +61,8 @@ class CaptureController extends ChangeNotifier {
       await _recorder.start(
         const RecordConfig(
           numChannels: 1,
-          // A notification sound must not cut the sentence short.
-          audioInterruption: AudioInterruptionMode.none,
+          // Music stops while recording; after a notification sound we go on.
+          audioInterruption: AudioInterruptionMode.pauseResume,
         ),
         path:
             '${dir.path}/capture_${DateTime.now().millisecondsSinceEpoch}.m4a',
@@ -67,6 +70,13 @@ class CaptureController extends ChangeNotifier {
       _amplitude = _recorder
           .onAmplitudeChanged(const Duration(milliseconds: 80))
           .listen((a) => _addLevel(a.current));
+      _state = _recorder.onStateChanged().listen((s) {
+        _paused?.cancel();
+        // Another app kept the sound, so nothing more would be heard.
+        if (s == RecordState.pause) {
+          _paused = Timer(const Duration(seconds: 4), stop);
+        }
+      });
       _limit = Timer(maxLength, stop);
       _set(CapturePhase.recording);
     } catch (e) {
@@ -86,6 +96,8 @@ class CaptureController extends ChangeNotifier {
 
   Future<void> _stopListening() async {
     _limit?.cancel();
+    _paused?.cancel();
+    await _state?.cancel();
     await _amplitude?.cancel();
     _amplitude = null;
   }
@@ -126,6 +138,8 @@ class CaptureController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _limit?.cancel();
+    _paused?.cancel();
+    _state?.cancel();
     _amplitude?.cancel();
     _recorder.dispose();
     levels.dispose();

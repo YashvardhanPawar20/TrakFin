@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:uuid/uuid.dart';
 
 import '../models/capture_event.dart';
@@ -149,7 +151,11 @@ class SyncService {
           if (c.syncState == SyncState.pending) c.syncState = SyncState.failed;
         });
         // No reply at all: the rest would only wait for the same timeout.
-        if (e is! ApiException) return;
+        if (e is TimeoutException ||
+            e is SocketException ||
+            e is ClientException) {
+          return;
+        }
       }
     }
     await _repository.refreshWidget();
@@ -267,8 +273,8 @@ class SyncService {
   Future<void> _syncProfile(String uid) async {
     for (var attempt = 1;; attempt++) {
       final fetched = await _api.fetchProfile();
-      _stillSignedIn(uid);
-      await _repository.mergeProfile(fetched.profile);
+      await _repository.mergeProfile(fetched.profile,
+          check: () => _stillSignedIn(uid));
       if (!_prefs.isProfileDirty) return;
 
       final profile = _prefs.exportProfile();
@@ -353,7 +359,10 @@ class SyncService {
     await countPending();
   }
 
-  Future<void> _wipe() async {
+  /// Queued behind any write in progress, so nothing lands after it.
+  Future<void> _wipe() => CaptureRepository.serialized(_wipeNow);
+
+  Future<void> _wipeNow() async {
     await _isar.clear();
     await _prefs.clearProfile();
     await deleteAllCaptureFiles();

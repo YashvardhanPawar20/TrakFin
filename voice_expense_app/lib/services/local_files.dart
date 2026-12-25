@@ -28,7 +28,7 @@ Future<void> deleteAllCaptureFiles() async {
     final folder = await getApplicationDocumentsDirectory();
     await for (final file in folder.list()) {
       if (file is File && ours.hasMatch(file.path.split('/').last)) {
-        await file.delete();
+        await deleteLocalFiles([file.path]); // one failure can't stop the rest
       }
     }
   } catch (e) {

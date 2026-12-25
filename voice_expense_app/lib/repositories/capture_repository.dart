@@ -155,72 +155,76 @@ class CaptureRepository {
       _isar.attachBill(captureId, imagePath);
 
   /// Bring in the server's settings and accounts, keeping changes made here.
-  Future<void> mergeProfile(Map<String, dynamic>? fetched) =>
-      serialized(() async {
-        if (fetched == null) return;
-        final base = _prefs.profileBase;
-        final remote = PreferencesService.tidyProfile(fetched);
-        final merged = PreferencesService.mergeProfiles(
-          base: base,
-          local: _prefs.exportProfile(),
-          remote: remote,
-        );
-        await Future.wait([
-          _prefs.importProfile(merged),
-          _prefs.setProfileBase(remote),
-        ]);
-        if (base == null) await _joinSameAccounts();
-      });
+  /// [check] runs once it is this change's turn, and may call it off.
+  Future<void> mergeProfile(
+    Map<String, dynamic>? fetched, {
+    void Function()? check,
+  }) => serialized(() async {
+    check?.call();
+    if (fetched == null) return;
+    final remote = PreferencesService.tidyProfile(fetched);
+    if (_prefs.profileBase == null) await _joinSameAccounts(remote);
+    final merged = PreferencesService.mergeProfiles(
+      base: _prefs.profileBase,
+      local: _prefs.exportProfile(),
+      remote: remote,
+    );
+    await Future.wait([
+      _prefs.importProfile(merged),
+      _prefs.setProfileBase(remote),
+    ]);
+  });
 
-  /// Someone who set up again before their data was restored has "HDFC" twice.
-  /// Keep the restored one, which comes first, and move the entries over.
-  Future<void> _joinSameAccounts() async {
-    final kept = <String, Map<String, dynamic>>{};
+  /// Someone who set up again before their data was restored has "HDFC" here
+  /// and in the saved copy. Move the entries to the saved one and drop ours.
+  Future<void> _joinSameAccounts(Map<String, dynamic> remote) async {
+    String same(Map<String, dynamic> a) =>
+        '${a['type']} ${(a['name'] as String).trim().toLowerCase()}';
+    final saved = PreferencesService.accountsIn(remote);
+    final savedIds = {for (final a in saved) a['id']};
     final moved = <String, String>{};
-    for (final account in _prefs.accounts) {
-      final name = (account['name'] as String).trim().toLowerCase();
-      final first = kept.putIfAbsent(name, () => account);
-      if (first['id'] != account['id']) moved[account['id']] = first['id'];
+    for (final mine in _prefs.accounts) {
+      if (savedIds.contains(mine['id'])) continue;
+      final twins = saved.where((a) => same(a) == same(mine)).toList();
+      if (twins.length == 1) moved[mine['id']] = twins.single['id'];
     }
     if (moved.isEmpty) return;
+    final changed = <CaptureEvent>[];
     for (final capture in await _isar.getAllRows()) {
       final target = moved[capture.balanceAccount];
       if (target == null) continue;
-      capture
-        ..balanceAccount = target
-        ..syncState = SyncState.pending;
-      await _isar.saveCapture(capture);
+      changed.add(
+        capture
+          ..balanceAccount = target
+          ..syncState = SyncState.pending,
+      );
     }
-    await _prefs.saveAccounts(kept.values.toList());
+    await _isar.applyRemote(changed, []);
+    await _prefs.saveAccounts([
+      for (final a in _prefs.accounts)
+        if (!moved.containsKey(a['id'])) a,
+    ]);
   }
 
   /// Entries from before logins existed have no shared id and were never sent
-  /// to anyone's account. Queue them, and link them to the account whose
-  /// balance they changed, raising its starting balance to match.
+  /// to anyone's account, so queue them. They stay unlinked: the balances of
+  /// that version already include them.
   Future<void> adoptOldEntries() => serialized(() async {
     final accounts = _prefs.accounts;
     final ids = <String>{};
+    var repeated = false;
     for (final a in accounts) {
       // Two accounts added in the same instant used to get the same id.
-      if (!ids.add(a['id'])) a['id'] = const Uuid().v4();
+      if (ids.add(a['id'])) continue;
+      a['id'] = const Uuid().v4();
+      repeated = true;
     }
-    await _prefs.saveAccounts(accounts);
-
-    final adopted = <CaptureEvent>[];
-    for (final capture in await _isar.getAllRows()) {
-      if (capture.remoteId != null || capture.amount == null) continue;
-      if (capture.balanceAccount == null) {
-        final id = _prefs.resolveAccount(capture.paymentSource)?['id'];
-        for (final a in accounts.where((a) => a['id'] == id)) {
-          a['balance'] = (a['balance'] as num) - capture.signedAmount;
-        }
-        capture.balanceAccount = id;
-      }
-      adopted.add(capture..syncState = SyncState.pending);
-    }
-    if (adopted.isEmpty) return;
-    await _prefs.saveAccounts(accounts);
-    await _isar.applyRemote(adopted, []);
+    if (repeated) await _prefs.saveAccounts(accounts);
+    await _isar.applyRemote([
+      for (final c in await _isar.getAllRows())
+        if (c.remoteId == null && c.amount != null)
+          c..syncState = SyncState.pending,
+    ], []);
   });
 
   /// Keep the home-screen widget on the newest entry. The entry is already

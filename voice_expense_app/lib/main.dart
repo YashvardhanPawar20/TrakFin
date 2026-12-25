@@ -18,8 +18,12 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await PreferencesService().init();
-  await NotificationService().init();
-  await NotificationService().scheduleDailyReminder();
+  try {
+    await NotificationService().init();
+    await NotificationService().scheduleDailyReminder();
+  } catch (e) {
+    debugPrint('Reminders unavailable: $e'); // never a reason not to open
+  }
   SyncService().init();
   runApp(const TrakFinApp());
 }

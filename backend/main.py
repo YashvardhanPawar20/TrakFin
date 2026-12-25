@@ -253,11 +253,14 @@ def list_expenses(user_id: User, expenses: Expenses):
     items = []
     for doc in docs:
         if not doc.get("client_id"):  # from before the app chose the ids
-            doc = expenses.find_one_and_update(
-                {"_id": doc["_id"]},
+            # Only if still missing: a parallel request may have chosen one.
+            expenses.update_one(
+                {"_id": doc["_id"], "client_id": None},
                 {"$set": {"client_id": str(uuid4())}},
-                return_document=ReturnDocument.AFTER,
             )
+            doc = expenses.find_one({"_id": doc["_id"], "deleted": {"$ne": True}})
+            if doc is None:
+                continue
         items.append(serialize(doc))
     return {"expenses": items, "count": len(items)}
 

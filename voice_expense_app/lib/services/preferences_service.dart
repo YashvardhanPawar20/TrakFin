@@ -149,7 +149,7 @@ class PreferencesService extends ChangeNotifier {
 
   /// The account a spoken or typed name refers to: an exact match first, then
   /// any cash account for "cash", then a single match on whole words ("HDFC"
-  /// for "HDFC Savings"), then a single match on part of a name.
+  /// for "HDFC Savings"). Scripts written without spaces match on any part.
   Map<String, dynamic>? resolveAccount(String? name) {
     List<String> words(String s) => s
         .toLowerCase()
@@ -170,9 +170,14 @@ class PreferencesService extends ChangeNotifier {
       }
       return null;
     }
+    final unspaced = RegExp(
+      r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]',
+      unicode: true,
+    ).hasMatch(spoken);
     for (final matches in <bool Function(List<String>)>[
       (w) => wanted.every(w.contains) || w.every(wanted.contains),
-      (w) => w.join(' ').contains(spoken) || spoken.contains(w.join(' ')),
+      if (unspaced)
+        (w) => w.join(' ').contains(spoken) || spoken.contains(w.join(' ')),
     ]) {
       final found = all.where((e) => e.$2.isNotEmpty && matches(e.$2)).toList();
       if (found.length == 1) return found.single.$1;
@@ -230,6 +235,11 @@ class PreferencesService extends ChangeNotifier {
         for (final key in _profileKeys) key: _prefs?.get(key),
       });
 
+  static List<Map<String, dynamic>> accountsIn(Map<String, dynamic> profile) =>
+      (json.decode(profile[_accountsKey] ?? '[]') as List)
+          .map((a) => Map<String, dynamic>.from(a))
+          .toList();
+
   /// Combine changes made here since [base] with the server's copy. With no
   /// base this phone never had the server's copy: its settings win, but
   /// accounts that exist only here are kept.
@@ -247,8 +257,7 @@ class PreferencesService extends ChangeNotifier {
             : pick(base[key], local[key], remote[key]),
     };
     Map<String, Map<String, dynamic>> byId(Map<String, dynamic>? profile) => {
-          for (final a in json.decode(profile?[_accountsKey] ?? '[]') as List)
-            a['id'] as String: Map<String, dynamic>.from(a),
+          for (final a in accountsIn(profile ?? const {})) a['id'] as String: a,
         };
     final was = byId(base), mine = byId(local), theirs = byId(remote);
     final accounts = <Map<String, dynamic>>[];
