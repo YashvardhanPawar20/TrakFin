@@ -18,7 +18,12 @@ def ai(monkeypatch):
     def fake(audio, mime_type):
         calls.append(mime_type)
         return ParsedTransaction(
-            title="Coffee", amount=250, category="Food", payment_source="HDFC", raw_text="coffee 250"
+            title="Coffee",
+            amount=250,
+            category="Food",
+            payment_source="HDFC",
+            transaction_type="expense",
+            raw_text="coffee 250",
         )
 
     monkeypatch.setattr(main, "process_audio", fake)
@@ -33,6 +38,8 @@ def ai(monkeypatch):
         ("PUT", f"/expenses/{uuid4()}"),
         ("DELETE", f"/expenses/{uuid4()}"),
         ("DELETE", "/account/data"),
+        ("GET", "/profile"),
+        ("PUT", "/profile"),
     ],
 )
 @pytest.mark.parametrize("header", [None, "Bearer bad", "Bearer", "Basic alice"])
@@ -107,3 +114,71 @@ def test_users_cannot_touch_each_others_expenses(client):
 def test_invalid_amounts_are_rejected(client, amount):
     r = client.put(f"/expenses/{uuid4()}", headers=ALICE, json={"title": "x", "amount": amount})
     assert r.status_code == 422
+
+
+def test_deleted_expense_stays_deleted(client, ai):
+    data = {"client_id": str(uuid4())}
+    url = f"/expenses/{data['client_id']}"
+    client.post("/capture/voice", headers=ALICE, files=AUDIO, data=data)
+    client.delete(url, headers=ALICE)
+    retry = client.post("/capture/voice", headers=ALICE, files=AUDIO, data=data)
+    assert retry.status_code == 410
+    assert client.put(url, headers=ALICE, json={"title": "x"}).status_code == 410
+    assert client.get("/expenses", headers=ALICE).json()["count"] == 0
+
+
+@pytest.mark.parametrize("path", ["/account/data", "/expenses/{id}"])
+def test_delete_during_transcription_wins(client, monkeypatch, expenses, path):
+    client_id = str(uuid4())
+
+    def slow(*_):
+        client.delete(path.format(id=client_id), headers=ALICE)
+        return ParsedTransaction(title="x", amount=1, category="y", transaction_type="expense")
+
+    monkeypatch.setattr(main, "process_audio", slow)
+    r = client.post(
+        "/capture/voice", headers=ALICE, files=AUDIO, data={"client_id": client_id}
+    )
+    assert r.status_code == 410
+    assert expenses.count_documents({"title": "x"}) == 0
+
+
+def test_times_need_an_offset(client, ai):
+    naive = "2027-01-01T02:00:00"
+    r = client.post("/capture/voice", headers=ALICE, files=AUDIO, data={"created_at": naive})
+    assert r.status_code == 422
+    url = f"/expenses/{uuid4()}"
+    body = {"title": "x", "created_at": naive}
+    assert client.put(url, headers=ALICE, json=body).status_code == 422
+    body["created_at"] += "+05:30"
+    saved = client.put(url, headers=ALICE, json=body).json()
+    assert saved["created_at"].startswith("2026-12-31T20:30:00")
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_huge_uploads_stop_before_login(client, chunked):
+    data = b"x" * (main.MAX_BODY_BYTES + 1)
+    r = client.post(
+        "/capture/voice",
+        content=iter([data[:100], data[100:]]) if chunked else data,
+        headers={"Content-Type": "multipart/form-data; boundary=b"},
+    )
+    assert r.status_code == 413
+
+
+def test_profile_is_private_and_erasable(client):
+    client.put("/profile", headers=ALICE, json={"profile": {"user_currency": "INR"}})
+    assert client.get("/profile", headers=ALICE).json()["profile"] == {"user_currency": "INR"}
+    assert client.get("/profile", headers=BOB).json()["profile"] is None
+    client.delete("/account/data", headers=ALICE)
+    assert client.get("/profile", headers=ALICE).json()["profile"] is None
+
+
+def test_claiming_legacy_data(client, expenses):
+    from scripts.claim_legacy_data import claim
+
+    expenses.insert_many([{"user_id": "demo_user", "title": t} for t in "ab"])
+    assert claim(expenses, "alice") == 2
+    for item in client.get("/expenses", headers=ALICE).json()["expenses"]:
+        r = client.delete(f"/expenses/{item['id']}", headers=ALICE)
+        assert r.json() == {"deleted": True}

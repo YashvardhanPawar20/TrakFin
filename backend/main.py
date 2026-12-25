@@ -3,6 +3,7 @@ import os
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Optional
 from uuid import UUID, uuid4
 
@@ -12,10 +13,11 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from firebase_admin import auth, credentials
-from pymongo import ASCENDING, DESCENDING, MongoClient
+from pydantic import AwareDatetime
+from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from schemas.expense import ExpenseWrite
+from schemas.expense import ExpenseWrite, Profile
 from services.llm_service import TranscriptionError, process_audio
 
 BASE_DIR = Path(__file__).parent
@@ -24,6 +26,7 @@ load_dotenv(BASE_DIR / ".env")
 log = logging.getLogger("trakfin")
 
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
+MAX_BODY_BYTES = MAX_AUDIO_BYTES + 64 * 1024  # room for the form fields
 # The app records AAC in an MP4 container; clients label it in several ways.
 AUDIO_TYPES = {
     "audio/m4a": "audio/m4a",
@@ -37,8 +40,17 @@ AUDIO_TYPES = {
 }
 
 
-@lru_cache
+# lru_cache alone lets two first requests both run the setup below.
+_setup_lock = Lock()
+
+
 def get_collection():
+    with _setup_lock:
+        return _connect()
+
+
+@lru_cache
+def _connect():
     uri, name = os.getenv("MONGODB_URI"), os.getenv("DB_NAME")
     if not uri or not name:
         raise RuntimeError("MONGODB_URI and DB_NAME must be set")
@@ -60,8 +72,13 @@ def prepare_indexes(collection):
     collection.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
 
 
-@lru_cache
 def get_firebase():
+    with _setup_lock:
+        return _init_firebase()
+
+
+@lru_cache
+def _init_firebase():
     path = Path(os.getenv("FIREBASE_CREDENTIALS") or "firebase_key.json")
     if not path.is_absolute():
         path = BASE_DIR / path
@@ -84,7 +101,54 @@ def current_user(authorization: Annotated[Optional[str], Header()] = None) -> st
 User = Annotated[str, Depends(current_user)]
 Expenses = Annotated[object, Depends(get_collection)]
 
+class BodyTooLarge(Exception):
+    pass
+
+
+class BodyLimit:
+    """Stop oversized uploads while they arrive, before login is checked."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        refuse = JSONResponse({"detail": "Request is too large"}, status_code=413)
+        length = dict(scope["headers"]).get(b"content-length", b"0")
+        if not length.isdigit() or int(length) > MAX_BODY_BYTES:
+            return await refuse(scope, receive, send)
+
+        received = 0
+        started = False
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > MAX_BODY_BYTES:
+                raise BodyTooLarge
+            return message
+
+        async def tracked_send(message):
+            nonlocal started
+            # FastAPI turns our exception into its own 400; drop that reply.
+            if received > MAX_BODY_BYTES and not started:
+                return
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except BodyTooLarge:
+            pass
+        if received > MAX_BODY_BYTES and not started:
+            await refuse(scope, receive, send)
+
+
 app = FastAPI(title="TrakFin API")
+app.add_middleware(BodyLimit)
 
 
 @app.exception_handler(PyMongoError)
@@ -111,6 +175,21 @@ def serialize(doc: dict) -> dict:
     return out
 
 
+def live(doc: Optional[dict]) -> dict:
+    """A deleted expense keeps only its id, so late retries cannot revive it."""
+    if doc is None or doc.get("deleted"):
+        raise HTTPException(410, "This expense was deleted")
+    return doc
+
+
+def erasures(expenses):
+    return expenses.database.erasures
+
+
+def profiles(expenses):
+    return expenses.database.profiles
+
+
 @app.get("/health")
 def health(expenses: Expenses):
     expenses.database.client.admin.command("ping")
@@ -123,16 +202,17 @@ def capture_voice(
     expenses: Expenses,
     file: Annotated[UploadFile, File()],
     client_id: Annotated[Optional[UUID], Form()] = None,
-    created_at: Annotated[Optional[datetime], Form()] = None,
+    created_at: Annotated[Optional[AwareDatetime], Form()] = None,
 ):
     """Extract a transaction from a recording and store it.
 
     Retrying with the same client_id returns the stored result, so a lost
     response never creates a second expense.
     """
+    started = now()
     key = {"user_id": user_id, "client_id": str(client_id or uuid4())}
     if existing := expenses.find_one(key):
-        return {**serialize(existing), "synced": True}
+        return {**serialize(live(existing)), "synced": True}
 
     mime_type = AUDIO_TYPES.get((file.content_type or "").split(";")[0].lower())
     if mime_type is None:
@@ -158,14 +238,18 @@ def capture_voice(
     }
     try:
         expenses.insert_one(doc)
-    except DuplicateKeyError:  # a parallel retry finished first
-        doc = expenses.find_one(key)
+    except DuplicateKeyError:  # a parallel retry or a delete got there first
+        doc = live(expenses.find_one(key))
+    # The account may have been erased while the AI was working.
+    if erasures(expenses).find_one({"_id": user_id, "erased_at": {"$gte": started}}):
+        expenses.delete_one(key)
+        raise HTTPException(410, "This expense was deleted")
     return {**serialize(doc), "synced": True}
 
 
 @app.get("/expenses")
 def list_expenses(user_id: User, expenses: Expenses):
-    docs = expenses.find({"user_id": user_id}).sort("created_at", DESCENDING)
+    docs = expenses.find({"user_id": user_id, "deleted": {"$ne": True}}).sort("created_at", DESCENDING)
     items = [serialize(doc) for doc in docs]
     return {"expenses": items, "count": len(items)}
 
@@ -181,20 +265,53 @@ def save_expense(client_id: UUID, expense: ExpenseWrite, user_id: User, expenses
         if name not in fields:
             on_insert[name] = getattr(expense, name)
     update = {"$set": {**fields, "updated_at": now()}, "$setOnInsert": on_insert}
+
+    def write(upsert):
+        return expenses.find_one_and_update(
+            {**key, "deleted": {"$ne": True}},
+            update,
+            upsert=upsert,
+            return_document=ReturnDocument.AFTER,
+        )
+
     try:
-        expenses.update_one(key, update, upsert=True)
-    except DuplicateKeyError:  # two first writes raced; the row exists now
-        expenses.update_one(key, update)
-    return serialize(expenses.find_one(key))
+        doc = write(upsert=True)
+    except DuplicateKeyError:  # deleted, or a parallel first write won
+        doc = write(upsert=False)
+    return serialize(live(doc))
 
 
 @app.delete("/expenses/{client_id}")
 def delete_expense(client_id: UUID, user_id: User, expenses: Expenses):
-    result = expenses.delete_one({"user_id": user_id, "client_id": str(client_id)})
-    return {"deleted": result.deleted_count > 0}
+    key = {"user_id": user_id, "client_id": str(client_id)}
+    before = expenses.find_one_and_replace(
+        key, {**key, "deleted": True, "updated_at": now()}, upsert=True
+    )
+    return {"deleted": bool(before) and not before.get("deleted")}
+
+
+@app.get("/profile")
+def get_profile(user_id: User, expenses: Expenses):
+    doc = profiles(expenses).find_one({"_id": user_id})
+    return {"profile": doc["profile"] if doc else None}
+
+
+@app.put("/profile")
+def save_profile(body: Profile, user_id: User, expenses: Expenses):
+    profiles(expenses).replace_one(
+        {"_id": user_id},
+        {"_id": user_id, "profile": body.profile, "updated_at": now()},
+        upsert=True,
+    )
+    return {"saved": True}
 
 
 @app.delete("/account/data")
 def delete_all_data(user_id: User, expenses: Expenses):
     """Erase everything stored for the signed-in user."""
+    # Marked first, so a capture still in progress knows to discard itself.
+    erasures(expenses).replace_one(
+        {"_id": user_id}, {"_id": user_id, "erased_at": now()}, upsert=True
+    )
+    profiles(expenses).delete_one({"_id": user_id})
     return {"deleted": expenses.delete_many({"user_id": user_id}).deleted_count}

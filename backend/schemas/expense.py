@@ -1,7 +1,6 @@
-from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 
 class ParsedTransaction(BaseModel):
@@ -12,7 +11,8 @@ class ParsedTransaction(BaseModel):
     category: str
     merchant: Optional[str] = None
     payment_source: Optional[str] = None
-    transaction_type: Literal["expense", "income"] = "expense"
+    # Required: guessing "expense" would subtract income from a balance.
+    transaction_type: Literal["expense", "income"]
     paid_by: Optional[str] = None
     related_note: Optional[str] = None
     raw_text: str = ""
@@ -31,4 +31,10 @@ class ExpenseWrite(BaseModel):
     paid_by: Optional[str] = Field(default=None, max_length=200)
     related_note: Optional[str] = Field(default=None, max_length=500)
     source: Literal["voice", "manual"] = "manual"
-    created_at: Optional[datetime] = None
+    created_at: Optional[AwareDatetime] = None
+
+
+class Profile(BaseModel):
+    """The app's accounts, budgets and preferences, restored on a new phone."""
+
+    profile: dict[str, Any] = Field(max_length=50)
