@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:isar/isar.dart';
+import 'package:flutter/foundation.dart';
+import 'package:isar_community/isar.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/capture_event.dart';
 
@@ -62,7 +63,7 @@ class IsarService {
     return await Isar.open(
       [CaptureEventSchema],
       directory: dir.path,
-      inspector: true,
+      inspector: kDebugMode,
     );
   }
 
@@ -75,23 +76,49 @@ class IsarService {
 
   Future<List<CaptureEvent>> getAllCaptures() async {
     final isar = await db;
-    return await isar.captureEvents.where().sortByCreatedAtDesc().findAll();
-  }
-
-  Future<List<CaptureEvent>> getPendingSyncCaptures() async {
-    final isar = await db;
     return await isar.captureEvents
         .filter()
-        .syncStateEqualTo(SyncState.pending)
+        .isDeletedEqualTo(false)
+        .sortByCreatedAtDesc()
         .findAll();
   }
 
-  Future<List<CaptureEvent>> getCapturesByStatus(CaptureStatus status) async {
+  Stream<List<CaptureEvent>> watchCaptures() async* {
+    final isar = await db;
+    yield* isar.captureEvents
+        .filter()
+        .isDeletedEqualTo(false)
+        .sortByCreatedAtDesc()
+        .watch(fireImmediately: true);
+  }
+
+  /// Everything the server has not confirmed, including deletions.
+  Future<List<CaptureEvent>> getUnsynced() async {
     final isar = await db;
     return await isar.captureEvents
         .filter()
-        .statusEqualTo(status)
+        .not()
+        .syncStateEqualTo(SyncState.synced)
         .findAll();
+  }
+
+  /// Every row, including ones waiting to be deleted on the server.
+  Future<List<CaptureEvent>> getAllRows() async {
+    final isar = await db;
+    return await isar.captureEvents.where().findAll();
+  }
+
+  Future<void> applyRemote(List<CaptureEvent> upserts, List<int> removals) async {
+    final isar = await db;
+    await isar.writeTxn(() async {
+      await isar.captureEvents.putAll(upserts);
+      await isar.captureEvents.deleteAll(removals);
+    });
+  }
+
+  Future<void> clear() async {
+    final isar = await db;
+    await isar.writeTxn(() => isar.captureEvents.clear());
   }
 
   Future<void> updateCapture(int id, void Function(CaptureEvent) update) async {

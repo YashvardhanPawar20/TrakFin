@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TrakFin</string>
+    <string name="widget_description">Your latest entry, and a mic to add the next one</string>
+    <string name="widget_label">Latest entry</string>
+    <string name="widget_empty">Tap the mic to add one</string>
+    <string name="widget_record">Record by voice</string>
+</resources>

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz;
@@ -19,14 +20,14 @@ class NotificationService {
     tz.initializeTimeZones();
 
     const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+        AndroidInitializationSettings('ic_notification');
 
     const DarwinInitializationSettings initializationSettingsIOS =
         DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-      requestCriticalPermission: true, // For important notifications
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+      requestCriticalPermission: false,
     );
 
     const InitializationSettings initializationSettings = InitializationSettings(
@@ -39,9 +40,7 @@ class NotificationService {
       onDidReceiveNotificationResponse: _onNotificationTapped,
     );
     
-    // Request permissions explicitly for iOS
-    await _requestPermissions();
-    
+    // Permission is asked for when reminders are turned on, not at start-up.
     _isInitialized = true;
   }
   
@@ -64,9 +63,25 @@ class NotificationService {
   
   void _onNotificationTapped(NotificationResponse response) {
     // Handle notification tap - could navigate to specific expense
-    print('Notification tapped: ${response.payload}');
+    debugPrint('Notification tapped: ${response.payload}');
   }
   
+  /// Like [showExpenseNotification], but a notification that can't be shown
+  /// must never look like a failed save.
+  Future<void> announceExpense({
+    required String title,
+    required double amount,
+    required String category,
+    String? merchant,
+  }) async {
+    try {
+      await showExpenseNotification(
+          title: title, amount: amount, category: category, merchant: merchant);
+    } catch (e) {
+      debugPrint('Could not show the notification: $e');
+    }
+  }
+
   /// Show immediate notification for a new expense
   /// Called when expense amount exceeds user's threshold
   /// Set forceShow to true to bypass settings checks (for testing)
@@ -84,19 +99,19 @@ class NotificationService {
     if (!forceShow) {
       // Check if notifications are enabled
       if (!prefs.notificationsEnabled) {
-        print('📵 Notifications disabled');
+        debugPrint('📵 Notifications disabled');
         return;
       }
       
       // Check if expense exceeds threshold
       final threshold = prefs.billThresholdAmount;
       if (amount < threshold) {
-        print('💰 Expense $amount below threshold $threshold, no notification');
+        debugPrint('💰 Expense $amount below threshold $threshold, no notification');
         return;
       }
     }
     
-    print('🔔 Showing expense notification: $title - $currencySymbol$amount');
+    debugPrint('🔔 Showing expense notification: $title - $currencySymbol$amount');
     
     // Create notification details for both platforms
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
@@ -110,8 +125,6 @@ class NotificationService {
       playSound: true,
       // Show on lock screen
       visibility: NotificationVisibility.public,
-      // Full screen intent for important notifications
-      fullScreenIntent: true,
     );
     
     const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
@@ -141,7 +154,21 @@ class NotificationService {
   }
   
   /// Show bill reminder notification after configured delay
+  /// A reminder that can't be set must never look like a failed save.
   Future<void> scheduleBillReminder({
+    required String expenseTitle,
+    required double amount,
+    required int captureId,
+  }) async {
+    try {
+      await _scheduleBillReminder(
+          expenseTitle: expenseTitle, amount: amount, captureId: captureId);
+    } catch (e) {
+      debugPrint('Could not set the bill reminder: $e');
+    }
+  }
+
+  Future<void> _scheduleBillReminder({
     required String expenseTitle,
     required double amount,
     required int captureId,
@@ -154,7 +181,7 @@ class NotificationService {
     final delayMinutes = prefs.billReminderDelayMinutes;
     final currencySymbol = PreferencesService.getSymbol(prefs.currency);
     
-    print('📅 Scheduling bill reminder for $expenseTitle in $delayMinutes minutes');
+    debugPrint('📅 Scheduling bill reminder for $expenseTitle in $delayMinutes minutes');
     
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
       'bill_reminders',
@@ -183,7 +210,7 @@ class NotificationService {
       'Don\'t forget to attach the bill for "$expenseTitle" ($currencySymbol${amount.toStringAsFixed(0)})',
       tz.TZDateTime.now(tz.local).add(Duration(minutes: delayMinutes)),
       notificationDetails,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       payload: 'bill_reminder_$captureId',
     );
   }
@@ -216,21 +243,31 @@ class NotificationService {
           presentSound: true,
         ),
       ),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
   }
 
   tz.TZDateTime _nextInstanceOf8PM() {
-    final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-    tz.TZDateTime scheduledDate =
-        tz.TZDateTime(tz.local, now.year, now.month, now.day, 20);
-    if (scheduledDate.isBefore(now)) {
-      scheduledDate = scheduledDate.add(const Duration(days: 1));
+    // From the phone's own clock: tz.local is UTC unless it is configured.
+    final now = DateTime.now();
+    var next = DateTime(now.year, now.month, now.day, 20);
+    if (!next.isAfter(now)) {
+      next = DateTime(now.year, now.month, now.day + 1, 20);
     }
-    return scheduledDate;
+    return tz.TZDateTime.from(next, tz.local);
   }
-  
+
+  /// Match the daily reminder to the current setting.
+  Future<void> refreshSchedule() async {
+    if (PreferencesService().notificationsEnabled) {
+      await _requestPermissions();
+      await scheduleDailyReminder();
+    } else {
+      await flutterLocalNotificationsPlugin.cancelAll();
+    }
+  }
+
   /// Test notification - for debugging
   Future<void> showTestNotification() async {
     await showExpenseNotification(

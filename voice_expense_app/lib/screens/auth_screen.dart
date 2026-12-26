@@ -1,267 +1,129 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import 'package:flutter/services.dart';
+
 import '../auth_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ui.dart';
 
 class AuthScreen extends StatefulWidget {
-  final VoidCallback? onBypass;
-  const AuthScreen({super.key, this.onBypass});
+  final VoidCallback? onSkip;
+  const AuthScreen({super.key, this.onSkip});
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
-  bool _isLoading = false;
+class _AuthScreenState extends State<AuthScreen> {
+  bool _busy = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    );
-    
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
-      ),
-    );
-    
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.elasticOut),
-      ),
-    );
-    
-    _animationController.forward();
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              TrakFinTheme.getBackground(context),
-              TrakFinTheme.getSurface(context),
-              TrakFinTheme.getBackground(context),
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Spacer to push content up a bit
-              const Spacer(flex: 2),
-              
-              // Logo and Title Section
-              AnimatedBuilder(
-                animation: _animationController,
-                builder: (context, child) {
-                  return Opacity(
-                    opacity: _fadeAnimation.value,
-                    child: Transform.scale(
-                      scale: _scaleAnimation.value,
-                      child: Column(
-                        children: [
-                          // Big Logo with Glow
-                          Container(
-                            width: 160,
-                            height: 160,
-                            decoration: BoxDecoration(
-                              gradient: TrakFinTheme.primaryGradient,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: TrakFinTheme.primary.withOpacity(0.5),
-                                  blurRadius: 50,
-                                  spreadRadius: 10,
-                                ),
-                                BoxShadow(
-                                  color: TrakFinTheme.primary.withOpacity(0.3),
-                                  blurRadius: 100,
-                                  spreadRadius: 20,
-                                ),
-                              ],
-                            ),
-                            child: const Icon(
-                              Icons.mic,
-                              size: 80,
-                              color: Colors.white,
-                            ),
-                          ),
-                          
-                          const SizedBox(height: 32),
-                          
-                          // App Name
-                          ShaderMask(
-                            shaderCallback: (bounds) => LinearGradient(
-                              colors: [
-                                TrakFinTheme.primary,
-                                TrakFinTheme.primary.withOpacity(0.8),
-                                Colors.white,
-                              ],
-                            ).createShader(bounds),
-                            child: Text(
-                              'TrakFin',
-                              style: TextStyle(
-                                fontSize: 56,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                letterSpacing: 2,
-                              ),
-                            ),
-                          ),
-                          
-                          const SizedBox(height: 12),
-                          
-                          // Tagline
-                          Text(
-                            'Track expenses with your voice',
-                            style: TextStyle(
-                              color: TrakFinTheme.getTextSecondary(context),
-                              fontSize: 16,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              
-              const Spacer(flex: 3),
-              
-              // Bottom Section with Sign In
-              AnimatedBuilder(
-                animation: _animationController,
-                builder: (context, child) {
-                  return Opacity(
-                    opacity: _fadeAnimation.value,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      child: Column(
-                        children: [
-                          // Google Sign In Button
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: _isLoading ? null : _handleGoogleSignIn,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: Colors.black87,
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                elevation: 4,
-                                shadowColor: Colors.black26,
-                              ),
-                              child: _isLoading
-                                  ? SizedBox(
-                                      height: 24,
-                                      width: 24,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.black54,
-                                      ),
-                                    )
-                                  : Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        // Google Logo
-                                        Container(
-                                          width: 24,
-                                          height: 24,
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              'G',
-                                              style: TextStyle(
-                                                color: Colors.red,
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        const Text(
-                                          'Sign in with Google',
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                          
-                          const SizedBox(height: 16),
-                          
-                          // Skip Button (Dev Mode)
-                          TextButton(
-                            onPressed: widget.onBypass,
-                            child: Text(
-                              'Skip Login (Dev Mode)',
-                              style: TextStyle(
-                                color: TrakFinTheme.getTextSecondary(context).withOpacity(0.5),
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              
-              const SizedBox(height: 40),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _handleGoogleSignIn() async {
-    setState(() => _isLoading = true);
-    
+  Future<void> _signIn() async {
+    setState(() => _busy = true);
     try {
-      final auth = AuthService();
-      await auth.signInWithGoogle();
+      await AuthService().signInWithGoogle();
     } catch (e) {
+      debugPrint('Sign-in failed: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Sign in failed: $e')),
-        );
+        toast(context, "Couldn't sign in. Check your connection and try again");
       }
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _busy = false);
     }
   }
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion(
+        value: SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          backgroundColor: TfColors.marigold,
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('TrakFin', style: display(26, TfColors.indigo)),
+                  const Spacer(),
+                  const SizedBox(height: 120, child: SpokenWave()),
+                  const SizedBox(height: 36),
+                  Text('Say it.\nIt\'s logged.',
+                      style: display(58, TfColors.indigo)),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Tell TrakFin what you spent and it keeps the books: '
+                    'amount, category and account.',
+                    style: TextStyle(
+                        fontSize: 19, height: 1.4, color: TfColors.indigo),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: _busy ? null : _signIn,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: TfColors.indigo,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: TfColors.indigo,
+                      minimumSize: const Size.fromHeight(64),
+                    ),
+                    child: _busy
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 3, color: Colors.white),
+                          )
+                        : const Text('Continue with Google'),
+                  ),
+                  if (widget.onSkip != null)
+                    TextButton(
+                      onPressed: widget.onSkip,
+                      style: TextButton.styleFrom(
+                          foregroundColor: TfColors.indigo),
+                      child: const Text('Skip login (development)'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// A still waveform that draws itself in once, like a phrase being spoken.
+class SpokenWave extends StatelessWidget {
+  final Color color;
+  const SpokenWave({super.key, this.color = TfColors.indigo});
+
+  static const _phrase = [
+    .12, .3, .62, .9, .55, .28, .1, .42, .78, 1.0, .7, .36, //
+    .16, .1, .5, .84, .6, .92, .48, .22, .1, .34, .2, .1,
+  ];
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: context.reduceMotion ? 1 : 0, end: 1),
+          duration: const Duration(milliseconds: 1100),
+          curve: Curves.easeOut,
+          builder: (_, t, _) => LayoutBuilder(
+            builder: (_, box) => Row(
+              children: [
+                for (final (i, level) in _phrase.indexed)
+                  Expanded(
+                    child: Center(
+                      child: Container(
+                        width: box.maxWidth / _phrase.length * 0.5,
+                        height: 5 +
+                            (box.maxHeight - 5) *
+                                level *
+                                ((t * 2.2) - i / _phrase.length)
+                                    .clamp(0.0, 1.0),
+                        decoration: BoxDecoration(
+                            color: color, borderRadius: BorderRadius.circular(9)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
 }

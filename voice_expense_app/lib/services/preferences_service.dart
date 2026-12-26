@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 import 'dart:convert';
 
 enum AppThemeMode { system, dark, light }
@@ -58,6 +59,7 @@ class PreferencesService extends ChangeNotifier {
   
   Future<void> setOnboardingComplete(bool complete) async {
     await _prefs?.setBool(_onboardingCompleteKey, complete);
+    notifyListeners();
   }
 
   // Welcome Tutorial
@@ -126,10 +128,12 @@ class PreferencesService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [balance] is where the account starts. What it holds now is that plus the
+  /// entries that count towards it, so it can never drift from them.
   Future<void> addAccount(String name, String type, double balance) async {
     final currentAccounts = accounts;
     currentAccounts.add({
-      'id': DateTime.now().millisecondsSinceEpoch.toString(),
+      'id': const Uuid().v4(),
       'name': name,
       'type': type, // bank, wallet, cash, credit
       'balance': balance,
@@ -143,110 +147,171 @@ class PreferencesService extends ChangeNotifier {
     await saveAccounts(currentAccounts);
   }
 
-  Future<void> updateAccountBalance(String id, double newBalance) async {
-    final currentAccounts = accounts;
-    final index = currentAccounts.indexWhere((acc) => acc['id'] == id);
-    if (index != -1) {
-      currentAccounts[index]['balance'] = newBalance;
-      await saveAccounts(currentAccounts);
-    }
-  }
+  /// The account a spoken or typed name refers to: an exact match first, then
+  /// any cash account for "cash", then a single match on whole words ("HDFC"
+  /// for "HDFC Savings"). Scripts written without spaces match on any part.
+  Map<String, dynamic>? resolveAccount(String? name) {
+    List<String> words(String s) => s
+        .toLowerCase()
+        .split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final wanted = words(name ?? '');
+    if (wanted.isEmpty) return null;
+    final spoken = wanted.join(' ');
+    final all = [for (final a in accounts) (a, words(a['name']))];
 
-  /// Deduct an expense amount from the matching account by name
-  /// Returns true if deduction was successful, false otherwise
-  Future<bool> deductFromAccount(String accountName, double amount) async {
-    if (amount <= 0) return false;
-    
-    final currentAccounts = accounts;
-    
-    // Find account by name (case-insensitive)
-    final index = currentAccounts.indexWhere(
-      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
-    );
-    
-    if (index != -1) {
-      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
-      currentAccounts[index]['balance'] = currentBalance - amount;
-      await saveAccounts(currentAccounts);
-      print('💰 Deducted $amount from ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
-      return true;
+    for (final (a, w) in all) {
+      if (w.join(' ') == spoken) return a;
     }
-    
-    // If account name is "Cash" but there's no Cash account, try to find by type
-    if (accountName.toLowerCase() == 'cash') {
-      final cashIndex = currentAccounts.indexWhere(
-        (acc) => (acc['type'] as String).toLowerCase() == 'cash'
-      );
-      if (cashIndex != -1) {
-        final currentBalance = (currentAccounts[cashIndex]['balance'] as num).toDouble();
-        currentAccounts[cashIndex]['balance'] = currentBalance - amount;
-        await saveAccounts(currentAccounts);
-        print('💰 Deducted $amount from Cash account, new balance: ${currentAccounts[cashIndex]['balance']}');
-        return true;
+    if (spoken == 'cash') {
+      for (final (a, _) in all) {
+        if ((a['type'] as String).toLowerCase() == 'cash') return a;
       }
+      return null;
     }
-    
-    print('⚠️ Account "$accountName" not found for deduction');
-    return false;
+    final unspaced = RegExp(
+      r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Hangul}]',
+      unicode: true,
+    ).hasMatch(spoken);
+    for (final matches in <bool Function(List<String>)>[
+      (w) => wanted.every(w.contains) || w.every(wanted.contains),
+      // "ICICI" for "ICICIBank"
+      if (spoken.length >= 4) (w) => w.join(' ').startsWith(spoken),
+      if (unspaced)
+        (w) => w.join(' ').contains(spoken) || spoken.contains(w.join(' ')),
+    ]) {
+      final found = all.where((e) => e.$2.isNotEmpty && matches(e.$2)).toList();
+      if (found.length == 1) return found.single.$1;
+      if (found.length > 1) return null;
+    }
+    return null;
   }
 
-  /// Add back an expense amount to an account (for expense deletion)
-  Future<bool> refundToAccount(String accountName, double amount) async {
-    if (amount <= 0) return false;
-    
-    final currentAccounts = accounts;
-    final index = currentAccounts.indexWhere(
-      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
-    );
-    
-    if (index != -1) {
-      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
-      currentAccounts[index]['balance'] = currentBalance + amount;
-      await saveAccounts(currentAccounts);
-      print('💰 Refunded $amount to ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
-      return true;
-    }
-    
-    return false;
+  // What the server keeps so a new phone can be restored.
+  static const List<String> _profileKeys = [
+    _currencyKey, _primaryLanguageKey, _secondaryLanguageKey, _accountsKey,
+    _monthlyBudgetKey, _weeklyBudgetKey, _primaryPaymentSourceKey,
+    _notificationsEnabledKey, _billThresholdKey, _billReminderDelayKey,
+    _onboardingCompleteKey,
+  ];
+
+  /// Whose settings are on this phone. Until this matches the signed-in user,
+  /// uploading would overwrite their saved accounts with a blank setup.
+  static const String _restoredForKey = 'restored_for';
+  String? get restoredFor => _prefs?.getString(_restoredForKey);
+
+  Future<void> setRestoredFor(String uid) async {
+    await _prefs?.setString(_restoredForKey, uid);
   }
 
-  /// Add income amount to an account (for received payments, salary, etc.)
-  Future<bool> addToAccount(String accountName, double amount) async {
-    if (amount <= 0) return false;
-    
-    final currentAccounts = accounts;
-    
-    // Find account by name (case-insensitive)
-    final index = currentAccounts.indexWhere(
-      (acc) => (acc['name'] as String).toLowerCase() == accountName.toLowerCase()
-    );
-    
-    if (index != -1) {
-      final currentBalance = (currentAccounts[index]['balance'] as num).toDouble();
-      currentAccounts[index]['balance'] = currentBalance + amount;
-      await saveAccounts(currentAccounts);
-      print('💵 Added income $amount to ${currentAccounts[index]['name']}, new balance: ${currentAccounts[index]['balance']}');
-      return true;
-    }
-    
-    // If account name is "Cash" but there's no Cash account, try to find by type
-    if (accountName.toLowerCase() == 'cash') {
-      final cashIndex = currentAccounts.indexWhere(
-        (acc) => (acc['type'] as String).toLowerCase() == 'cash'
-      );
-      if (cashIndex != -1) {
-        final currentBalance = (currentAccounts[cashIndex]['balance'] as num).toDouble();
-        currentAccounts[cashIndex]['balance'] = currentBalance + amount;
-        await saveAccounts(currentAccounts);
-        print('💵 Added income $amount to Cash account, new balance: ${currentAccounts[cashIndex]['balance']}');
-        return true;
-      }
-    }
-    
-    print('⚠️ Account "$accountName" not found for income addition');
-    return false;
+  // The settings as the server last had them. Comparing against this is what
+  // tells a change made here from one made on another phone.
+  static const String _profileBaseKey = 'profile_base';
+
+  Map<String, dynamic>? get profileBase {
+    final value = _prefs?.getString(_profileBaseKey);
+    return value == null ? null : json.decode(value);
   }
 
+  Future<void> setProfileBase(Map<String, dynamic> profile) async {
+    await _prefs?.setString(_profileBaseKey, json.encode(tidyProfile(profile)));
+  }
+
+  bool get isProfileDirty {
+    final current = exportProfile();
+    return current.isNotEmpty &&
+        json.encode(current) != _prefs?.getString(_profileBaseKey);
+  }
+
+  /// Known settings only, in a fixed order, so two copies can be compared.
+  static Map<String, dynamic> tidyProfile(Map<String, dynamic> profile) => {
+        for (final key in _profileKeys)
+          if (profile[key] != null)
+            key: profile[key] is num
+                ? (profile[key] as num).toDouble()
+                : profile[key],
+      };
+
+  Map<String, dynamic> exportProfile() => tidyProfile({
+        for (final key in _profileKeys) key: _prefs?.get(key),
+      });
+
+  static List<Map<String, dynamic>> accountsIn(Map<String, dynamic> profile) =>
+      (json.decode(profile[_accountsKey] ?? '[]') as List)
+          .map((a) => Map<String, dynamic>.from(a))
+          .toList();
+
+  /// Combine changes made here since [base] with the server's copy. With no
+  /// base this phone never had the server's copy: its settings win, but
+  /// accounts that exist only here are kept.
+  static Map<String, dynamic> mergeProfiles({
+    required Map<String, dynamic>? base,
+    required Map<String, dynamic> local,
+    required Map<String, dynamic> remote,
+  }) {
+    Object? pick(Object? old, Object? here, Object? there) =>
+        here != old ? here : there;
+    final merged = {
+      for (final key in _profileKeys)
+        key: base == null
+            ? remote[key] ?? local[key]
+            : pick(base[key], local[key], remote[key]),
+    };
+    Map<String, Map<String, dynamic>> byId(Map<String, dynamic>? profile) => {
+          for (final a in accountsIn(profile ?? const {})) a['id'] as String: a,
+        };
+    final was = byId(base), mine = byId(local), theirs = byId(remote);
+    final accounts = <Map<String, dynamic>>[];
+    for (final id in {...theirs.keys, ...mine.keys}) {
+      final old = was[id], here = mine[id], there = theirs[id];
+      // Known before and missing now means it was removed on that side.
+      if (old != null && (here == null || there == null)) continue;
+      accounts.add(here == null || there == null
+          ? (here ?? there)!
+          : {
+              for (final field in {...there.keys, ...here.keys})
+                field: old == null
+                    ? there[field] ?? here[field]
+                    : pick(old[field], here[field], there[field]),
+            });
+    }
+    if (accounts.isNotEmpty || merged[_accountsKey] != null) {
+      merged[_accountsKey] = json.encode(accounts);
+    }
+    return tidyProfile(merged);
+  }
+
+  Future<void> importProfile(Map<String, dynamic> profile) async {
+    // Started together, so the values change at once and a setting changed
+    // meanwhile isn't overwritten.
+    final writes = <Future<Object?>?>[];
+    for (final key in _profileKeys) {
+      final value = profile[key];
+      writes.add(switch (value) {
+        String() => _prefs?.setString(key, value),
+        bool() => _prefs?.setBool(key, value),
+        num() => key == _billReminderDelayKey
+            ? _prefs?.setInt(key, value.toInt())
+            : _prefs?.setDouble(key, value.toDouble()),
+        _ => _prefs?.remove(key),
+      });
+    }
+    await Future.wait(writes.nonNulls);
+    notifyListeners();
+  }
+
+  /// Forget this person's setup on sign-out. Appearance stays with the phone.
+  Future<void> clearProfile() async {
+    for (final key in [
+      ..._profileKeys,
+      _profileBaseKey,
+      _restoredForKey,
+    ]) {
+      await _prefs?.remove(key);
+    }
+    notifyListeners();
+  }
 
   // Notification Settings
   bool get notificationsEnabled => _prefs?.getBool(_notificationsEnabledKey) ?? false;
