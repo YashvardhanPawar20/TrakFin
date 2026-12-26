@@ -1,136 +1,194 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:home_widget/home_widget.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:home_widget/home_widget.dart';
 
 import 'firebase_options.dart';
-import 'widgets/main_layout.dart';
 import 'screens/auth_screen.dart';
 import 'screens/onboarding_screen.dart';
-import 'services/widget_service.dart';
+import 'services/notification_service.dart';
 import 'services/preferences_service.dart';
 import 'services/sync_service.dart';
 import 'theme/app_theme.dart';
-import 'services/notification_service.dart';
-
-/// Global class to trigger voice capture from widget
-class WidgetTrigger {
-  static bool shouldTriggerVoice = false;
-}
+import 'widgets/main_layout.dart';
+import 'widgets/record_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  
-  // Initialize Services
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await PreferencesService().init();
-  await NotificationService().init();
-  await NotificationService().scheduleDailyReminder();
+  try {
+    await NotificationService().init();
+    await NotificationService().scheduleDailyReminder();
+  } catch (e) {
+    debugPrint('Reminders unavailable: $e'); // never a reason not to open
+  }
   SyncService().init();
-
-  runApp(const MyApp());
+  runApp(const TrakFinApp());
 }
 
-class MyApp extends StatefulWidget {
-  const MyApp({super.key});
+class TrakFinApp extends StatefulWidget {
+  const TrakFinApp({super.key});
 
   @override
-  State<MyApp> createState() => _MyAppState();
+  State<TrakFinApp> createState() => _TrakFinAppState();
 }
 
-class _MyAppState extends State<MyApp> {
-  final PreferencesService _prefs = PreferencesService();
-  
+class _TrakFinAppState extends State<TrakFinApp> {
+  final _prefs = PreferencesService();
+  final _navigator = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
-    // Initialize widget listener
     HomeWidget.setAppGroupId('group.com.trakfin.app');
-    HomeWidget.initiallyLaunchedFromHomeWidget().then(_handleWidgetLaunch);
-    HomeWidget.widgetClicked.listen(_handleWidgetLaunch);
-    
-    // Listen to theme changes
-    _prefs.addListener(_onThemeChanged);
+    HomeWidget.initiallyLaunchedFromHomeWidget().then(_openFromWidget);
+    HomeWidget.widgetClicked.listen(_openFromWidget);
+  }
+
+  void _openFromWidget(Uri? uri) {
+    if (uri?.scheme != 'trakfin' || uri?.host != 'voice') return;
+    _navigator.currentState?.popUntil(
+        (route) => route.isFirst || route.settings.name == recorderRoute);
+    voiceRequested.value = true;
   }
 
   @override
-  void dispose() {
-    _prefs.removeListener(_onThemeChanged);
-    super.dispose();
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _prefs,
+        builder: (_, _) => MaterialApp(
+          navigatorKey: _navigator,
+          title: 'TrakFin',
+          debugShowCheckedModeBanner: false,
+          theme: TrakFinTheme.lightTheme,
+          darkTheme: TrakFinTheme.darkTheme,
+          themeMode: _prefs.flutterThemeMode,
+          home: const _Gate(),
+        ),
+      );
+}
 
-  void _onThemeChanged() {
-    setState(() {});
-  }
-
-  void _handleWidgetLaunch(Uri? uri) {
-    if (uri != null) {
-      print('🔗 Widget deep link: $uri');
-      if (uri.scheme == 'trakfin' && uri.host == 'voice') {
-        // Trigger voice capture - need to navigate and trigger mic
-        WidgetTrigger.shouldTriggerVoice = true;
-        // Navigate to home first
-        navigatorKey.currentState?.popUntil((route) => route.isFirst);
-      }
-    }
-  }
-
-  // Global Key to access navigator
-  final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
-
-  // Dev Mode Bypass
-  bool _isDevBypass = false;
-  
-  // Onboarding complete (checked once)
-  bool? _onboardingComplete;
-
-  void _checkOnboarding() {
-    _onboardingComplete = PreferencesService().isOnboardingComplete;
-  }
+/// Sign in, then bring back saved data, then set up, then the app.
+class _Gate extends StatefulWidget {
+  const _Gate();
 
   @override
-  Widget build(BuildContext context) {
-    // Check onboarding status
-    if (_onboardingComplete == null) {
-      _checkOnboarding();
-    }
+  State<_Gate> createState() => _GateState();
+}
 
-    return MaterialApp(
-      navigatorKey: navigatorKey,
-      title: 'TrakFin',
-      theme: TrakFinTheme.lightTheme,
-      darkTheme: TrakFinTheme.darkTheme,
-      themeMode: _prefs.flutterThemeMode,
-      home: _buildHome(),
-    );
-  }
+class _GateState extends State<_Gate> {
+  final _prefs = PreferencesService();
+  bool _skippedLogin = false;
+  bool _setUpOffline = false;
+  String? _restoringFor;
+  Future<void>? _restore;
 
-  Widget _buildHome() {
-    // First: Check if user is authenticated
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
-      builder: (context, snapshot) {
-        // If not logged in and not bypassed, show auth screen
-        if (!_isDevBypass && !snapshot.hasData) {
-          return AuthScreen(onBypass: () => setState(() => _isDevBypass = true));
-        }
-        
-        // User is logged in (or bypassed), check onboarding
-        if (_onboardingComplete == false) {
-          return OnboardingScreen(
-            onComplete: () {
-              setState(() {
-                _onboardingComplete = true;
-              });
+  @override
+  Widget build(BuildContext context) => StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        initialData: FirebaseAuth.instance.currentUser,
+        builder: (context, snapshot) {
+          final uid = snapshot.data?.uid;
+          if (uid == null) {
+            _restore = null;
+            _restoringFor = null;
+            _setUpOffline = false;
+            if (!_skippedLogin) {
+              return AuthScreen(
+                // For trying the app without an account during development.
+                onSkip: kDebugMode
+                    ? () => setState(() => _skippedLogin = true)
+                    : null,
+              );
+            }
+            return _home();
+          }
+          if (_restoringFor != uid) {
+            _restoringFor = uid;
+            _restore = SyncService().refresh();
+          }
+          // Never show what a different account left on this phone.
+          final mine =
+              _prefs.restoredFor == null || _prefs.restoredFor == uid;
+          if (mine && _prefs.isOnboardingComplete) return _home();
+          return FutureBuilder(
+            future: _restore,
+            builder: (_, restore) {
+              if (restore.connectionState != ConnectionState.done) {
+                return const _Restoring();
+              }
+              // Restoring may have brought the finished setup back with it.
+              if (_prefs.isOnboardingComplete ||
+                  SyncService().isRestored ||
+                  _setUpOffline) {
+                return _home();
+              }
+              return _RestoreFailed(
+                onRetry: () => setState(() {
+                  _restore = SyncService().refresh();
+                }),
+                onContinue: () => setState(() => _setUpOffline = true),
+              );
             },
           );
-        }
-        
-        // All complete, show main app
-        return const MainLayout();
-      },
-    );
-  }
+        },
+      );
+
+  Widget _home() => _prefs.isOnboardingComplete
+      ? const MainLayout()
+      : OnboardingScreen(onComplete: () => setState(() {}));
+}
+
+class _Restoring extends StatelessWidget {
+  const _Restoring();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 20),
+              Text('Looking for your saved entries',
+                  style: TextStyle(fontSize: 17, color: context.tf.muted)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _RestoreFailed extends StatelessWidget {
+  final VoidCallback onRetry;
+  final VoidCallback onContinue;
+  const _RestoreFailed({required this.onRetry, required this.onContinue});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Spacer(),
+                Text("Can't reach\nTrakFin", style: display(40, context.tf.ink)),
+                const SizedBox(height: 14),
+                Text(
+                  'Used TrakFin before? Try again to bring your entries back. '
+                  'If you are new, you can start now and sync later.',
+                  style: TextStyle(
+                      fontSize: 18, height: 1.4, color: context.tf.muted),
+                ),
+                const Spacer(),
+                FilledButton(onPressed: onRetry, child: const Text('Try again')),
+                TextButton(
+                    onPressed: onContinue,
+                    child: const Text('Start without syncing')),
+              ],
+            ),
+          ),
+        ),
+      );
 }

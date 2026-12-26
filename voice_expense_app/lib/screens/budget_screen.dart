@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import 'package:flutter/services.dart';
+
+import '../models/category_style.dart';
+import '../models/spending.dart';
 import '../services/preferences_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/account_sheets.dart';
+import '../widgets/live_captures.dart';
+import '../widgets/ui.dart';
 
 class BudgetScreen extends StatefulWidget {
   const BudgetScreen({super.key});
@@ -9,515 +16,259 @@ class BudgetScreen extends StatefulWidget {
   State<BudgetScreen> createState() => _BudgetScreenState();
 }
 
-class _BudgetScreenState extends State<BudgetScreen> {
-  final PreferencesService _prefs = PreferencesService();
-
+class _BudgetScreenState extends State<BudgetScreen> with LiveCaptures {
   @override
   Widget build(BuildContext context) {
-    final currencySymbol = PreferencesService.getSymbol(_prefs.currency);
-    final accounts = _prefs.accounts;
-    final totalBalance = accounts.fold<double>(
-      0, (sum, acc) => sum + (acc['balance'] as num).toDouble()
-    );
+    final c = context.tf;
+    final accounts = prefs.accounts;
+    final total = accounts.fold<double>(
+        0, (sum, a) => sum + (captures ?? []).balanceOf(a));
+    final now = DateTime.now();
+    final tomorrow = addDays(dayOf(now), 1);
+    final all = captures ?? [];
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(title: const Text('Money')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          // Sources/Accounts Card
-          _buildSourcesCard(accounts, currencySymbol, totalBalance),
-          
-          const SizedBox(height: 24),
-          
-          // Budget Section Header
-          _buildSectionHeader('Budget Settings'),
-          
-          const SizedBox(height: 12),
-          
-          // Monthly Budget Card
-          _buildBudgetCard(
-            icon: Icons.calendar_month,
-            title: 'Monthly Budget',
-            subtitle: 'Set your spending limit for the month',
-            currentAmount: _prefs.monthlyBudget,
-            currencySymbol: currencySymbol,
-            onEdit: () => _showBudgetEditor(
-              title: 'Monthly Budget',
-              currentAmount: _prefs.monthlyBudget,
-              onSave: (amount) => _prefs.setMonthlyBudget(amount),
-            ),
-          ),
-          
-          const SizedBox(height: 16),
-          
-          // Weekly Budget Card
-          _buildBudgetCard(
-            icon: Icons.view_week,
-            title: 'Weekly Budget',
-            subtitle: 'Set your spending limit for the week',
-            currentAmount: _prefs.weeklyBudget,
-            currencySymbol: currencySymbol,
-            onEdit: () => _showBudgetEditor(
-              title: 'Weekly Budget',
-              currentAmount: _prefs.weeklyBudget,
-              onSave: (amount) => _prefs.setWeeklyBudget(amount),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          color: TrakFinTheme.primary,
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.5,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSourcesCard(List<Map<String, dynamic>> accounts, String currencySymbol, double totalBalance) {
-    return Container(
-      decoration: BoxDecoration(
-        color: TrakFinTheme.getSurface(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.grey.shade800),
-      ),
-      child: Column(
-        children: [
-          // Header
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: TrakFinTheme.primary.withValues(alpha: 0.1),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Row(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: TrakFinTheme.primary,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.account_balance_wallet, color: Colors.black, size: 24),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Total Balance',
-                        style: TextStyle(
-                          color: TrakFinTheme.getTextSecondary(context),
-                          fontSize: 13,
-                        ),
-                      ),
-                      Text(
-                        '$currencySymbol${_formatAmount(totalBalance)}',
-                        style: TextStyle(
-                          color: TrakFinTheme.getTextPrimary(context),
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () {
-                    // Navigate to settings to add accounts
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Go to Settings → Manage Accounts to add sources')),
-                    );
-                  },
-                  icon: Icon(Icons.add_circle_outline, color: TrakFinTheme.primary),
-                  tooltip: 'Add Account',
+                CountingMoney(total,
+                    style: display(52, total < 0 ? c.danger : c.ink)),
+                Text(
+                  accounts.length == 1
+                      ? 'in 1 account'
+                      : 'across ${accounts.length} accounts',
+                  style: TextStyle(fontSize: 17, color: c.muted),
                 ),
               ],
             ),
           ),
-          
-          // Divider
-          Divider(height: 1, color: Colors.grey.shade800),
-          
-          // Accounts List
+          SectionTitle(
+            'Accounts',
+            trailing: IconButton.filled(
+              onPressed: () => addAccount(context),
+              tooltip: 'Add account',
+              icon: const Icon(Icons.add_rounded),
+            ),
+          ),
           if (accounts.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.account_balance_wallet_outlined,
-                    size: 48,
-                    color: Colors.grey.shade600,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'No accounts added',
-                    style: TextStyle(color: TrakFinTheme.getTextSecondary(context)),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Add accounts in Settings → Manage Accounts',
-                    style: TextStyle(
-                      color: TrakFinTheme.getTextSecondary(context),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
+            TfCard(
+              child: EmptyState(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'No accounts yet',
+                message: 'Add your bank, wallet or cash and the balance will '
+                    'follow what you log.',
+                action: FilledButton(
+                  onPressed: () => addAccount(context),
+                  child: const Text('Add account'),
+                ),
               ),
             )
           else
-            ...accounts.asMap().entries.map((entry) {
-              final index = entry.key;
-              final account = entry.value;
-              final isLast = index == accounts.length - 1;
-              
-              return _buildAccountRow(account, currencySymbol, isLast);
-            }),
+            TfCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  for (final (i, a) in accounts.indexed) ...[
+                    if (i > 0) const Divider(indent: 76),
+                    _account(a),
+                  ],
+                ],
+              ),
+            ),
+          const SectionTitle('Budgets'),
+          _budget(
+            title: 'This week',
+            limit: prefs.weeklyBudget,
+            spent: all.between(weekStart(now), tomorrow).spent,
+            daysLeft: 8 - now.weekday,
+            onSave: prefs.setWeeklyBudget,
+          ),
+          const SizedBox(height: 10),
+          _budget(
+            title: 'This month',
+            limit: prefs.monthlyBudget,
+            spent: all.between(DateTime(now.year, now.month), tomorrow).spent,
+            daysLeft: DateTime(now.year, now.month + 1, 0).day - now.day + 1,
+            onSave: prefs.setMonthlyBudget,
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildAccountRow(Map<String, dynamic> account, String currencySymbol, bool isLast) {
-    final iconData = _getAccountIcon(account['type']);
-    final balance = (account['balance'] as num).toDouble();
-    
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        border: !isLast 
-            ? Border(bottom: BorderSide(color: Colors.grey.shade800.withValues(alpha: 0.5)))
-            : null,
-      ),
+  Widget _account(Map<String, dynamic> a) {
+    final c = context.tf;
+    final type = a['type'] as String;
+    final balance = (captures ?? []).balanceOf(a);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
       child: Row(
         children: [
-          // Account Icon
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: TrakFinTheme.primary.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(iconData, color: TrakFinTheme.primary, size: 18),
-          ),
-          const SizedBox(width: 12),
-          
-          // Account Name & Type
+          IconTile(accountIcon(type), accountColor(type)),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  account['name'],
-                  style: TextStyle(
-                    color: TrakFinTheme.getTextPrimary(context),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                Text(
-                  account['type'].toString().toUpperCase(),
-                  style: TextStyle(
-                    color: TrakFinTheme.getTextSecondary(context),
-                    fontSize: 11,
-                  ),
-                ),
+                Text(a['name'],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: c.ink)),
+                if (a['name'] == prefs.primaryPaymentSource)
+                  Text('Used by default',
+                      style: TextStyle(fontSize: 14, color: c.muted)),
               ],
             ),
           ),
-          
-          // Balance
-          Text(
-            '$currencySymbol${_formatAmount(balance)}',
-            style: TextStyle(
-              color: balance >= 0 ? TrakFinTheme.primary : Colors.redAccent,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          const SizedBox(width: 10),
+          Text(money(balance),
+              style: display(18, balance < 0 ? c.danger : c.ink)),
         ],
       ),
     );
   }
 
-  Widget _buildBudgetCard({
-    required IconData icon,
+  Widget _budget({
     required String title,
-    required String subtitle,
-    required double currentAmount,
-    required String currencySymbol,
-    required VoidCallback onEdit,
-  }) {
-    final isSet = currentAmount > 0;
-    
-    return GestureDetector(
-      onTap: onEdit,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: TrakFinTheme.getSurface(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSet ? TrakFinTheme.primary.withValues(alpha: 0.5) : Colors.grey.shade800,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                color: isSet 
-                    ? TrakFinTheme.primary.withValues(alpha: 0.2)
-                    : Colors.grey.shade800,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                icon,
-                color: isSet ? TrakFinTheme.primary : Colors.grey.shade500,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: TrakFinTheme.getTextPrimary(context),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    isSet 
-                        ? 'Limit: $currencySymbol${_formatAmount(currentAmount)}'
-                        : subtitle,
-                    style: TextStyle(
-                      color: isSet ? TrakFinTheme.primary : TrakFinTheme.getTextSecondary(context),
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: isSet 
-                    ? TrakFinTheme.primary.withValues(alpha: 0.15)
-                    : Colors.grey.shade800,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                isSet ? 'Edit' : 'Set',
-                style: TextStyle(
-                  color: isSet ? TrakFinTheme.primary : Colors.grey.shade400,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showBudgetEditor({
-    required String title,
-    required double currentAmount,
+    required double limit,
+    required double spent,
+    required int daysLeft,
     required Future<void> Function(double) onSave,
   }) {
-    final controller = TextEditingController(
-      text: currentAmount > 0 ? currentAmount.toInt().toString() : '',
-    );
-    final currencySymbol = PreferencesService.getSymbol(_prefs.currency);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: TrakFinTheme.getSurface(context),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade600,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+    final c = context.tf;
+    final left = limit - spent;
+    final set = limit > 0;
+    return TfCard(
+      onTap: () => _editBudget(title, limit, onSave),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(title,
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: c.ink)),
               ),
-            ),
-            const SizedBox(height: 20),
+              Text(set ? 'Edit' : 'Set a budget',
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (!set)
+            Text('${money(spent)} spent so far. A limit shows what each day '
+                'can take.',
+                style: TextStyle(fontSize: 16, height: 1.35, color: c.muted))
+          else ...[
             Text(
-              title,
-              style: TextStyle(
-                color: TrakFinTheme.getTextPrimary(context),
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+              left >= 0 ? '${money(left)} left' : '${money(-left)} over',
+              style: display(28, left >= 0 ? c.ink : c.danger),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
+            GrowBar(
+              value: spent / limit,
+              height: 12,
+              color: left < 0
+                  ? c.danger
+                  : spent / limit > 0.85
+                      ? c.warning
+                      : TfColors.marigold,
+            ),
+            const SizedBox(height: 10),
             Text(
-              'Set your spending limit',
-              style: TextStyle(
-                color: TrakFinTheme.getTextSecondary(context),
-                fontSize: 14,
-              ),
-            ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              style: TextStyle(
-                color: TrakFinTheme.getTextPrimary(context),
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-              decoration: InputDecoration(
-                prefixText: '$currencySymbol ',
-                prefixStyle: TextStyle(
-                  color: TrakFinTheme.primary,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-                hintText: '0',
-                hintStyle: TextStyle(color: Colors.grey.shade600),
-                enabledBorder: OutlineInputBorder(
-                  borderSide: BorderSide(color: Colors.grey.shade600),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderSide: BorderSide(color: TrakFinTheme.primary, width: 2),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            // Quick Amount Buttons
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [1000, 5000, 10000, 20000, 50000].map((amount) {
-                return GestureDetector(
-                  onTap: () {
-                    controller.text = amount.toString();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: TrakFinTheme.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: TrakFinTheme.primary.withValues(alpha: 0.3)),
-                    ),
-                    child: Text(
-                      '$currencySymbol${_formatAmount(amount.toDouble())}',
-                      style: TextStyle(
-                        color: TrakFinTheme.primary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                if (currentAmount > 0)
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () async {
-                        await onSave(0);
-                        Navigator.pop(context);
-                        setState(() {});
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        side: const BorderSide(color: Colors.redAccent),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      child: const Text('Remove'),
-                    ),
-                  ),
-                if (currentAmount > 0) const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton(
-                    onPressed: () async {
-                      final amount = double.tryParse(controller.text) ?? 0;
-                      await onSave(amount);
-                      Navigator.pop(context);
-                      setState(() {});
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: TrakFinTheme.primary,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: const Text('Save Budget'),
-                  ),
-                ),
-              ],
+              left > 0
+                  ? '${money(spent)} of ${money(limit)} spent. '
+                      'About ${money((left / daysLeft).floor())} a day from here'
+                  : '${money(spent)} of ${money(limit)} spent',
+              style: TextStyle(fontSize: 15, color: c.muted),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  IconData _getAccountIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'bank':
-        return Icons.account_balance;
-      case 'wallet':
-        return Icons.account_balance_wallet;
-      case 'cash':
-        return Icons.money;
-      case 'credit':
-        return Icons.credit_card;
-      default:
-        return Icons.account_balance_wallet;
-    }
-  }
-
-  String _formatAmount(double amount) {
-    if (amount >= 100000) {
-      return '${(amount / 100000).toStringAsFixed(1)}L';
-    } else if (amount >= 1000) {
-      return '${(amount / 1000).toStringAsFixed(amount % 1000 == 0 ? 0 : 1)}K';
-    }
-    return amount.toStringAsFixed(0);
+  void _editBudget(
+      String title, double current, Future<void> Function(double) onSave) {
+    final controller = TextEditingController(
+        text: current > 0 ? current.toStringAsFixed(0) : '');
+    showTfSheet(
+      context,
+      title: 'Budget: ${title.toLowerCase()}',
+      builder: (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(9),
+            ],
+            style: display(34, sheet.tf.ink),
+            decoration: InputDecoration(
+              labelText: 'Spend no more than',
+              prefixText: '${PreferencesService.getSymbol(prefs.currency)} ',
+              prefixStyle: display(34, sheet.tf.muted),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final v in const [1000, 5000, 10000, 20000, 50000])
+                TfChip(
+                  label: money(v),
+                  selected: false,
+                  onTap: () => controller.text = '$v',
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              if (current > 0) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      onSave(0);
+                      Navigator.pop(sheet);
+                    },
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: sheet.tf.danger),
+                    child: const Text('Remove'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: () {
+                    onSave(double.tryParse(controller.text) ?? 0);
+                    Navigator.pop(sheet);
+                  },
+                  child: const Text('Save budget'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

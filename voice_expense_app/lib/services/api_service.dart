@@ -1,61 +1,106 @@
-import 'dart:io';
-import 'package:http/http.dart' as http;
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+
+class ApiException implements Exception {
+  final int statusCode;
+  const ApiException(this.statusCode);
+
+  @override
+  String toString() => switch (statusCode) {
+        401 => 'Please sign in again',
+        410 => 'That entry was deleted',
+        413 => 'That recording is too long',
+        502 => "Couldn't understand the recording",
+        _ => 'Server error ($statusCode)',
+      };
+}
+
 class ApiService {
-  // Replace with your Laptop's Local IP if testing on Phone
-  // If on Simulator, 127.0.0.1 works.
-  // For physical device, use your Mac's IP
-  static const String baseUrl = 'http://127.0.0.1:8000'; 
+  /// Override per build: flutter run --dart-define=API_URL=https://...
+  /// The default works on the iOS simulator, and on an Android phone over USB
+  /// after `adb reverse tcp:8000 tcp:8000`.
+  static const String baseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'http://127.0.0.1:8000',
+  );
 
-  Future<Map<String, dynamic>> uploadVoice(String filePath) async {
-    final uri = Uri.parse('$baseUrl/capture/voice');
-    final request = http.MultipartRequest('POST', uri);
-    
-    request.files.add(await http.MultipartFile.fromPath('file', filePath));
-    
-    final streamedResponse = await request.send();
-    final response = await http.Response.fromStream(streamedResponse);
-    
-    if (response.statusCode == 200) {
-      return json.decode(response.body);
-    } else {
-      throw Exception('Failed to upload audio: ${response.statusCode}');
-    }
+  ApiService({http.Client? client, Future<String?> Function()? token})
+      : _client = client ?? http.Client(),
+        _token = token ?? _firebaseToken;
+
+  final http.Client _client;
+  final Future<String?> Function() _token;
+
+  static Future<String?> _firebaseToken() async =>
+      FirebaseAuth.instance.currentUser?.getIdToken();
+
+  Future<dynamic> _send(
+    http.BaseRequest request, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    final token = await _token();
+    if (token == null) throw const ApiException(401);
+    request.headers['Authorization'] = 'Bearer $token';
+
+    final response = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(timeout);
+    if (response.statusCode != 200) throw ApiException(response.statusCode);
+    return json.decode(utf8.decode(response.bodyBytes));
   }
 
-  Future<bool> deleteExpense(String title) async {
-    try {
-      final uri = Uri.parse('$baseUrl/expenses/${Uri.encodeComponent(title)}');
-      final response = await http.delete(uri);
-      
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        return data['deleted'] == true;
-      }
-      return false;
-    } catch (e) {
-      print('Error deleting from MongoDB: $e');
-      return false;
+  http.Request _json(String method, String path, [Object? body]) {
+    final request = http.Request(method, Uri.parse('$baseUrl$path'));
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = json.encode(body);
     }
+    return request;
   }
 
-  /// Fetch all expenses from server (for sync on login)
-  Future<List<Map<String, dynamic>>> fetchExpenses({String? authToken}) async {
-    try {
-      final uri = Uri.parse('$baseUrl/expenses/demo'); // Using demo for now
-      final response = await http.get(uri);
-      
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        final expenses = data['expenses'] as List? ?? [];
-        print('📥 Fetched ${expenses.length} expenses from server');
-        return expenses.cast<Map<String, dynamic>>();
-      }
-      return [];
-    } catch (e) {
-      print('Error fetching expenses: $e');
-      return [];
-    }
+  Future<Map<String, dynamic>> uploadVoice(
+    String filePath, {
+    required String clientId,
+    required DateTime createdAt,
+  }) async {
+    final request =
+        http.MultipartRequest('POST', Uri.parse('$baseUrl/capture/voice'))
+          ..fields['client_id'] = clientId
+          ..fields['created_at'] = createdAt.toUtc().toIso8601String()
+          ..files.add(await http.MultipartFile.fromPath(
+            'file',
+            filePath,
+            contentType: MediaType('audio', 'mp4'),
+          ));
+    return await _send(request, timeout: const Duration(seconds: 60));
   }
+
+  Future<void> saveExpense(String clientId, Map<String, dynamic> data) =>
+      _send(_json('PUT', '/expenses/$clientId', data));
+
+  Future<void> deleteExpense(String clientId) =>
+      _send(_json('DELETE', '/expenses/$clientId'));
+
+  Future<List<Map<String, dynamic>>> fetchExpenses() async {
+    final data = await _send(_json('GET', '/expenses'));
+    return (data['expenses'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<({Map<String, dynamic>? profile, String? revision})>
+      fetchProfile() async {
+    final data = await _send(_json('GET', '/profile'));
+    return (
+      profile: data['profile'] as Map<String, dynamic>?,
+      revision: data['revision'] as String?,
+    );
+  }
+
+  /// Fails with 409 if the server's copy is no longer the one [seen].
+  Future<void> saveProfile(Map<String, dynamic> profile, {String? seen}) =>
+      _send(_json('PUT', '/profile', {'profile': profile, 'seen': seen}));
 }

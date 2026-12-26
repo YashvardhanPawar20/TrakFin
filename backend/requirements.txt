@@ -1,0 +1,8 @@
+fastapi==0.168.5
+uvicorn==0.58.0
+pymongo==4.20.3
+python-dotenv==1.2.4
+python-multipart==0.0.37
+certifi==2026.11.20
+firebase-admin>=7.1,<8
+google-genai==3.12.0
