@@ -47,8 +47,9 @@ Future<void> openRecorder(BuildContext context, {CaptureController? controller})
 /// no words are lost. Held, it finishes on release, and sliding up cancels.
 /// After a quick tap it goes on hands-free.
 class MicPress {
-  /// A shorter press than this is a tap.
-  static const tap = Duration(milliseconds: 350);
+  /// With less heard than this it was a tap, or the mic was slow to start.
+  /// Either way there is nothing to save yet, so it goes on hands-free.
+  static const minHeard = Duration(milliseconds: 500);
   static const cancelDistance = 120.0;
 
   MicPress(this._context, {CaptureController? controller})
@@ -72,11 +73,11 @@ class MicPress {
 
   final BuildContext _context;
   final CaptureController _capture;
-  final _held = Stopwatch()..start();
   final _letGo = ValueNotifier(LetGo.finishes);
   final _finished = Completer<void>();
   late final OverlayEntry _overlay;
   bool _released = false;
+  bool _covering = true;
 
   /// Completes when the recorder has closed.
   Future<void> get finished => _finished.future;
@@ -88,36 +89,45 @@ class MicPress {
   void _onChange() {
     if (_capture.phase != CapturePhase.idle &&
         _capture.phase != CapturePhase.recording) {
-      release();
+      _end(LetGo.finishes); // nobody let go, so never a cancel
     }
   }
 
-  Future<void> release() async {
+  Future<void> release() => _end(_letGo.value);
+
+  Future<void> _end(LetGo action) async {
     if (_released) return;
     _released = true;
     _capture.removeListener(_onChange);
-    final recording = _capture.phase == CapturePhase.recording;
-    if (_letGo.value == LetGo.cancels) {
-      if (recording) await _capture.cancel();
-    } else {
-      // Not started yet, for example while the mic permission is asked for:
-      // the hands-free screen takes over.
-      if (recording && _held.elapsed >= tap) unawaited(_capture.stop());
-      if (_context.mounted) {
-        final closed = openRecorder(_context, controller: _capture);
-        // The page has to be drawn before what covers it goes away.
-        WidgetsBinding.instance.addPostFrameCallback((_) => _removeOverlay());
-        await closed;
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+    try {
+      if (action == LetGo.cancels) {
+        _removeOverlay();
+        await _capture.cancel();
+        return;
       }
+      if (_capture.phase == CapturePhase.recording &&
+          (_capture.recorded >= minHeard || !_context.mounted)) {
+        unawaited(_capture.stop());
+      }
+      if (!_context.mounted) return;
+      final closed = openRecorder(_context, controller: _capture);
+      // The page has to be drawn before what covers it goes away.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _removeOverlay());
+      await closed;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    } finally {
+      // Not while the controller is still telling its listeners.
+      await Future<void>.value();
+      _removeOverlay();
+      _capture.dispose();
+      _finished.complete();
     }
-    _removeOverlay();
-    _capture.dispose();
-    _finished.complete();
   }
 
   void _removeOverlay() {
-    if (_overlay.mounted) _overlay.remove();
+    // `mounted` only changes with the next frame.
+    if (_covering) _overlay.remove();
+    _covering = false;
   }
 }
 

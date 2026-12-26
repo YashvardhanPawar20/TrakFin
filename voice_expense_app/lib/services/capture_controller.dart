@@ -50,6 +50,15 @@ class CaptureController extends ChangeNotifier {
   Timer? _limit;
   Timer? _paused;
   bool _disposed = false;
+  bool _starting = false;
+  bool _cancelled = false;
+  final _clock = Stopwatch();
+
+  /// The latest start, stop or cancel. The recorder is needed until it ends.
+  Future<void> _work = Future.value();
+
+  /// How long the mic has really been listening.
+  Duration get recorded => _clock.elapsed;
 
   void _set(CapturePhase value) {
     if (_disposed) return;
@@ -58,17 +67,29 @@ class CaptureController extends ChangeNotifier {
   }
 
   Future<void> start() async {
-    if (phase == CapturePhase.recording || phase == CapturePhase.thinking)
+    if (_starting ||
+        phase == CapturePhase.recording ||
+        phase == CapturePhase.thinking) {
       return;
+    }
+    _starting = true;
+    await (_work = _start());
+  }
+
+  Future<void> _start() async {
     _set(CapturePhase.idle); // before the finished entry on screen goes away
     entry = null;
     paused = needsSignIn = false;
     _path = null;
+    _cancelled = false;
+    _clock
+      ..stop()
+      ..reset();
     levels.value = List.filled(barCount, 0);
     try {
       if (!await _recorder.hasPermission()) return _set(CapturePhase.denied);
       final dir = await getApplicationDocumentsDirectory();
-      if (_disposed) return;
+      if (_disposed || _cancelled) return;
       await _recorder.start(
         const RecordConfig(
           numChannels: 1,
@@ -78,6 +99,9 @@ class CaptureController extends ChangeNotifier {
         path: _path =
             '${dir.path}/capture_${DateTime.now().millisecondsSinceEpoch}.m4a',
       );
+      // Given up on while the mic was starting.
+      if (_disposed || _cancelled) return await _discard();
+      _clock.start();
       _amplitude = _recorder
           .onAmplitudeChanged(const Duration(milliseconds: 80))
           .listen((a) => _addLevel(a.current));
@@ -95,6 +119,8 @@ class CaptureController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Recording failed to start: $e');
       _set(CapturePhase.failed);
+    } finally {
+      _starting = false;
     }
   }
 
@@ -117,9 +143,13 @@ class CaptureController extends ChangeNotifier {
 
   Future<void> stop() async {
     if (phase != CapturePhase.recording) return;
+    await (_work = _stop());
+  }
+
+  Future<void> _stop() async {
     _set(CapturePhase.thinking);
-    await _stopListening();
     try {
+      await _stopListening();
       // If the system already stopped it, the recorder has forgotten the path.
       final path = await _recorder.stop() ?? _path;
       if (path == null || !await File(path).exists()) {
@@ -144,11 +174,38 @@ class CaptureController extends ChangeNotifier {
     }
   }
 
+  /// Throws the recording away, also while the mic is still starting.
   Future<void> cancel() async {
+    if (_starting) {
+      _cancelled = true;
+      return _work;
+    }
     if (phase != CapturePhase.recording) return;
+    await (_work = _cancel());
+  }
+
+  Future<void> _cancel() async {
     _set(CapturePhase.idle);
-    await _stopListening();
-    await _recorder.cancel();
+    try {
+      await _stopListening();
+    } catch (e) {
+      debugPrint('Recorder: $e');
+    }
+    await _discard();
+  }
+
+  Future<void> _discard() async {
+    try {
+      await _recorder.cancel();
+    } catch (e) {
+      debugPrint('Recording failed to cancel: $e');
+    }
+    try {
+      final file = File(_path!);
+      if (await file.exists()) await file.delete();
+    } catch (e) {
+      debugPrint('Recording failed to delete: $e');
+    }
   }
 
   @override
@@ -158,7 +215,8 @@ class CaptureController extends ChangeNotifier {
     _paused?.cancel();
     _state?.cancel();
     _amplitude?.cancel();
-    _recorder.dispose();
+    // A recording that is still being saved must not lose its recorder.
+    _work.whenComplete(_recorder.dispose);
     levels.dispose();
     super.dispose();
   }

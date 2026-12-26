@@ -32,6 +32,8 @@ class FakeCapture extends ChangeNotifier implements CaptureController {
   bool paused = false;
   @override
   bool needsSignIn = false;
+  @override
+  Duration recorded = Duration.zero;
   final calls = <String>[];
   void move(CapturePhase to) {
     phase = to;
@@ -158,14 +160,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    // The press is timed with a real clock.
-    Future<void> hold(WidgetTester tester) => tester.runAsync(
-        () => Future.delayed(MicPress.tap + const Duration(milliseconds: 50)));
-
     testWidgets('held, saves on release', (tester) async {
       await press(tester);
       expect(find.text("Let go when you're done"), findsOneWidget);
-      await hold(tester);
+      capture.recorded = const Duration(seconds: 2);
       mic.release();
       await tester.pumpAndSettle();
       expect(capture.calls, ['start', 'stop']);
@@ -180,11 +178,34 @@ void main() {
       mic.move(200);
       await tester.pump();
       expect(find.text('Let go to cancel'), findsOneWidget);
-      await hold(tester);
+      capture.recorded = const Duration(seconds: 2);
       mic.release();
       await tester.pumpAndSettle();
       expect(capture.calls, ['start', 'cancel']);
       expect(find.byType(RecordScreen), findsNothing);
+    });
+
+    testWidgets('that ends by itself while slid up, is kept', (tester) async {
+      await press(tester);
+      mic.move(200);
+      capture.move(CapturePhase.done);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(capture.calls, ['start']);
+      expect(find.text('Coffee at Starbucks'), findsOneWidget);
+    });
+
+    testWidgets('let go before the mic is on, goes on hands-free',
+        (tester) async {
+      await press(tester);
+      capture.move(CapturePhase.idle);
+      mic.release();
+      await tester.pumpAndSettle();
+      expect(find.text('Turning on the mic'), findsOneWidget);
+      capture.move(CapturePhase.recording);
+      await tester.pump();
+      expect(capture.calls, ['start']);
+      expect(find.text("That's it"), findsOneWidget);
     });
 
     testWidgets('tapped, goes on hands-free', (tester) async {
