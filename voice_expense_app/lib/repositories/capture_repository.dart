@@ -92,8 +92,7 @@ class CaptureRepository {
       ..status = CaptureStatus.parsed
       ..syncState = SyncState.synced;
     if (spokenSource != null && spokenSource.isNotEmpty) {
-      capture.paymentSource =
-          _prefs.resolveAccount(spokenSource)?['name'] ?? spokenSource;
+      capture.paymentSource = spokenSource;
     }
     // The server only knows what was said; tell it the account actually used.
     _countTowardsAccount(capture);
@@ -244,6 +243,10 @@ class CaptureRepository {
     }
   }
 
-  void _countTowardsAccount(CaptureEvent capture) => capture.balanceAccount =
-      _prefs.resolveAccount(capture.paymentSource)?['id'];
+  /// Also takes the account's own name, so one account never shows under two.
+  void _countTowardsAccount(CaptureEvent capture) {
+    final account = _prefs.resolveAccount(capture.paymentSource);
+    capture.balanceAccount = account?['id'];
+    if (account != null) capture.paymentSource = account['name'];
+  }
 }

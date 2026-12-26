@@ -148,7 +148,7 @@ class PreferencesService extends ChangeNotifier {
   }
 
   /// The account a spoken or typed name refers to: an exact match first, then
-  /// any cash account for "cash", then a single match on whole words ("HDFC"
+  /// any cash account or physical wallet for "cash", then a single match on whole words ("HDFC"
   /// for "HDFC Savings"). Scripts written without spaces match on any part.
   Map<String, dynamic>? resolveAccount(String? name) {
     List<String> words(String s) => s
@@ -167,6 +167,14 @@ class PreferencesService extends ChangeNotifier {
     if (spoken == 'cash') {
       for (final (a, _) in all) {
         if ((a['type'] as String).toLowerCase() == 'cash') return a;
+      }
+      // A real wallet is easily added as "Wallet", which means Paytm and such.
+      for (final (a, w) in all) {
+        if ((a['type'] as String).toLowerCase() == 'wallet' &&
+            (w.contains('physical') ||
+                w.every(const {'cash', 'wallet', 'my'}.contains))) {
+          return a;
+        }
       }
       return null;
     }

@@ -65,7 +65,7 @@ class _AccountFormState extends State<_AccountForm> {
             children: [
               for (final (type, label) in const [
                 ('bank', 'Bank'),
-                ('wallet', 'Wallet'),
+                ('wallet', 'Wallet app'),
                 ('cash', 'Cash'),
                 ('credit', 'Credit card'),
               ])
