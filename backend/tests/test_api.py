@@ -198,3 +198,25 @@ def test_older_expenses_get_an_id_that_can_be_edited(client, expenses):
     item = client.get("/expenses", headers=ALICE).json()["expenses"][0]
     assert client.get("/expenses", headers=ALICE).json()["expenses"][0]["id"] == item["id"]
     assert client.delete(f"/expenses/{item['id']}", headers=ALICE).json()["deleted"]
+
+
+def test_backup_restores_only_what_is_missing(expenses):
+    from io import BytesIO
+
+    from scripts.backup import dump, restore
+
+    created = main.now()
+    expenses.insert_one({"_id": 1, "amount": 250.0, "title": "चाय", "created_at": created})
+    expenses.insert_one({"_id": 2, "amount": 60})
+    expenses.database.profiles.insert_one({"_id": "alice", "profile": {}})
+    saved = BytesIO()
+    assert dump(expenses.database, saved) == 3
+
+    expenses.delete_one({"_id": 1})
+    expenses.update_one({"_id": 2}, {"$set": {"amount": 70}})
+    saved.seek(0)
+    assert restore(expenses.database, saved) == 1
+    assert expenses.find_one({"_id": 1}) == {
+        "_id": 1, "amount": 250.0, "title": "चाय", "created_at": created
+    }
+    assert expenses.find_one({"_id": 2})["amount"] == 70
