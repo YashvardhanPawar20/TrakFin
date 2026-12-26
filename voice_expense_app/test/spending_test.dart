@@ -84,6 +84,7 @@ void main() {
     test('cash goes to a physical wallet, never to a wallet app', () async {
       await prefs.saveAccounts([]);
       await prefs.addAccount('Paytm Wallet', 'wallet', 0);
+      await prefs.addAccount('Amazon Cash', 'wallet', 0);
       expect(prefs.resolveAccount('cash'), isNull);
       await prefs.addAccount('Physical Wallet', 'wallet', 0);
       expect(prefs.resolveAccount('cash')?['name'], 'Physical Wallet');

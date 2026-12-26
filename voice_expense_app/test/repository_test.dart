@@ -68,6 +68,19 @@ void main() {
     expect(await balance(), 1000, reason: 'deleting twice must refund once');
   });
 
+  test('an entry takes the name of the account it counts towards', () async {
+    await prefs.saveAccounts([]);
+    await prefs.addAccount('Physical Wallet', 'wallet', 500);
+    final typed = await repository.saveManual(
+        title: 'Tea', amount: 20, category: 'Food', paymentSource: 'Cash');
+    expect(typed.paymentSource, 'Physical Wallet');
+    final recording = await repository.saveRecording('/tmp/none.m4a');
+    final heard = await repository.applyTranscription(
+        recording.id, {'title': 'Tea', 'amount': 30, 'category': 'Food'});
+    expect(heard?.paymentSource, 'Physical Wallet');
+    expect(await balance(), 450);
+  });
+
   test('a deleted entry is hidden but still waits to reach the server', () async {
     final entry = await lunch();
     await repository.deleteCapture(entry.id);

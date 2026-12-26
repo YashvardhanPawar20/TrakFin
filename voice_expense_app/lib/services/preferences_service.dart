@@ -171,7 +171,8 @@ class PreferencesService extends ChangeNotifier {
       // A real wallet is easily added as "Wallet", which means Paytm and such.
       for (final (a, w) in all) {
         if ((a['type'] as String).toLowerCase() == 'wallet' &&
-            (w.contains('physical') || w.contains('cash'))) {
+            (w.contains('physical') ||
+                w.every(const {'cash', 'wallet', 'my'}.contains))) {
           return a;
         }
       }
