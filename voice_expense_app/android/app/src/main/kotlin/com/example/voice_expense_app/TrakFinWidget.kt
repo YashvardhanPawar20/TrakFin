@@ -35,7 +35,8 @@ class TrakFinWidget : HomeWidgetProvider() {
                 setTextViewText(R.id.widget_amount,
                     spent ?: context.getString(R.string.app_name))
                 setTextViewText(R.id.widget_detail,
-                    detail ?: context.getString(R.string.widget_empty))
+                    detail ?: context.getString(
+                        if (spent == null) R.string.widget_no_data else R.string.widget_empty))
                 setOnClickPendingIntent(R.id.widget_container,
                     HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java))
                 setOnClickPendingIntent(R.id.widget_mic_button, openRecorder(context))

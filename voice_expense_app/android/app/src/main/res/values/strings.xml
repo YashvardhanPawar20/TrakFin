@@ -6,5 +6,6 @@
     <string name="widget_description">What you spent today, and a mic to add more</string>
     <string name="widget_mic_description">Record an expense by voice</string>
     <string name="widget_empty">Nothing spent today</string>
+    <string name="widget_no_data">Open to see today\'s total</string>
     <string name="widget_record">Record by voice</string>
 </resources>
