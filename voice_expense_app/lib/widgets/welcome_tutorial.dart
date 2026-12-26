@@ -6,8 +6,9 @@ import '../theme/app_theme.dart';
 const _tips = [
   (
     Icons.mic_rounded,
-    'Tap the mic and talk',
-    'Say "Coffee at Starbucks, 250 rupees". The mic is on every main screen.',
+    'Hold the mic and talk',
+    'Say "Coffee at Starbucks, 250 rupees", then let go. Or tap once to talk '
+        'hands-free.',
   ),
   (
     Icons.edit_note_rounded,

@@ -8,6 +8,7 @@ import 'package:record/record.dart';
 
 import '../models/capture_event.dart';
 import '../repositories/capture_repository.dart';
+import 'api_service.dart';
 import 'sync_service.dart';
 
 enum CapturePhase {
@@ -34,6 +35,9 @@ class CaptureController extends ChangeNotifier {
 
   /// Another app has the sound for a moment, so nothing is being heard.
   bool paused = false;
+
+  /// Saved for later because nobody is signed in.
+  bool needsSignIn = false;
   String? _path;
 
   /// Recent loudness, 0 to 1, newest last. Drives the waveform.
@@ -58,7 +62,7 @@ class CaptureController extends ChangeNotifier {
       return;
     _set(CapturePhase.idle); // before the finished entry on screen goes away
     entry = null;
-    paused = false;
+    paused = needsSignIn = false;
     _path = null;
     levels.value = List.filled(barCount, 0);
     try {
@@ -133,6 +137,7 @@ class CaptureController extends ChangeNotifier {
       _set(CapturePhase.done);
     } catch (e) {
       debugPrint('Transcription failed: $e');
+      needsSignIn = e is ApiException && e.statusCode == 401;
       _set(CapturePhase.savedForLater);
     } finally {
       unawaited(_sync.syncPendingCaptures());

@@ -111,6 +111,8 @@ class SyncService {
     }
   }
 
+  bool get isSignedIn => FirebaseAuth.instance.currentUser != null;
+
   /// Whether this person's saved data has reached this phone.
   bool get isRestored =>
       _prefs.restoredFor != null &&

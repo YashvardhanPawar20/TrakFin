@@ -109,7 +109,7 @@ String encouragement(
   final streak = all.streak(now);
   if (all.on(today).isEmpty) {
     if (streak >= 2) return 'Say one thing to keep your $streak-day streak';
-    return 'Tap the mic and say what you spent';
+    return 'Hold the mic and say what you spent';
   }
   if (streak >= 2) return '$streak days in a row. Nicely kept up';
   return 'Good start. Come back tomorrow for a streak';

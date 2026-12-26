@@ -46,6 +46,20 @@ class _MainLayoutState extends State<MainLayout> {
     _record();
   }
 
+  MicPress? _mic;
+  double _pressedAt = 0;
+
+  Future<void> _press(PointerDownEvent event) async {
+    if (_recorderOpen) return;
+    _recorderOpen = true;
+    _pressedAt = event.position.dy;
+    final mic = _mic = MicPress(context);
+    await mic.finished;
+    _mic = null;
+    _recorderOpen = false;
+    _onVoiceRequested();
+  }
+
   Future<void> _record() async {
     if (_recorderOpen || !mounted) return;
     _recorderOpen = true;
@@ -98,17 +112,25 @@ class _MainLayoutState extends State<MainLayout> {
               Semantics(
                 button: true,
                 label: 'Record by voice',
+                hint: 'Hold to talk, or tap to talk hands-free',
                 child: Material(
                   color: TfColors.marigold,
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: _record,
-                    child: const SizedBox(
-                      width: 64,
-                      height: 64,
-                      child: Icon(Icons.mic_rounded,
-                          size: 32, color: TfColors.indigo),
+                    onTap: _record, // for screen readers and keyboards
+                    child: Listener(
+                      onPointerDown: _press,
+                      onPointerMove: (e) =>
+                          _mic?.move(_pressedAt - e.position.dy),
+                      onPointerUp: (_) => _mic?.release(),
+                      onPointerCancel: (_) => _mic?.release(),
+                      child: const SizedBox(
+                        width: 64,
+                        height: 64,
+                        child: Icon(Icons.mic_rounded,
+                            size: 32, color: TfColors.indigo),
+                      ),
                     ),
                   ),
                 ),

@@ -31,6 +31,24 @@ class FakeCapture extends ChangeNotifier implements CaptureController {
   @override
   bool paused = false;
   @override
+  bool needsSignIn = false;
+  final calls = <String>[];
+  void move(CapturePhase to) {
+    phase = to;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> start() async => calls.add('start');
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    move(CapturePhase.done);
+  }
+
+  @override
+  Future<void> cancel() async => calls.add('cancel');
+  @override
   final levels = ValueNotifier([
     for (var i = 0; i < CaptureController.barCount; i++) (i * 37 % 100) / 100,
   ]);
@@ -94,6 +112,9 @@ void main() {
     'auth': () => const AuthScreen(),
     'recording': () => RecordScreen(controller: FakeCapture(CapturePhase.recording)),
     'starting': () => RecordScreen(controller: FakeCapture(CapturePhase.idle)),
+    'held': () => RecordScreen(
+        controller: FakeCapture(CapturePhase.recording),
+        letGo: ValueNotifier(LetGo.finishes)),
     'paused': () => RecordScreen(
         controller: FakeCapture(CapturePhase.recording)..paused = true),
     'done': () => RecordScreen(
@@ -119,6 +140,62 @@ void main() {
       await check(tester, '$name-large');
     });
   }
+
+  group('the mic button', () {
+    late FakeCapture capture;
+    late MicPress mic;
+
+    Future<void> press(WidgetTester tester) async {
+      await preparePrefs(settings);
+      late BuildContext context;
+      await showScreen(tester, Scaffold(body: Builder(builder: (c) {
+        context = c;
+        return const Text('underneath');
+      })));
+      capture = FakeCapture(
+          CapturePhase.recording, entry('Coffee at Starbucks', 250));
+      mic = MicPress(context, controller: capture);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    // The press is timed with a real clock.
+    Future<void> hold(WidgetTester tester) => tester.runAsync(
+        () => Future.delayed(MicPress.tap + const Duration(milliseconds: 50)));
+
+    testWidgets('held, saves on release', (tester) async {
+      await press(tester);
+      expect(find.text("Let go when you're done"), findsOneWidget);
+      await hold(tester);
+      mic.release();
+      await tester.pumpAndSettle();
+      expect(capture.calls, ['start', 'stop']);
+      expect(find.text('Coffee at Starbucks'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('underneath'), findsOneWidget);
+    });
+
+    testWidgets('held and slid up, throws it away', (tester) async {
+      await press(tester);
+      mic.move(200);
+      await tester.pump();
+      expect(find.text('Let go to cancel'), findsOneWidget);
+      await hold(tester);
+      mic.release();
+      await tester.pumpAndSettle();
+      expect(capture.calls, ['start', 'cancel']);
+      expect(find.byType(RecordScreen), findsNothing);
+    });
+
+    testWidgets('tapped, goes on hands-free', (tester) async {
+      await press(tester);
+      mic.release();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(capture.calls, ['start']);
+      expect(find.text("That's it"), findsOneWidget);
+    });
+  });
 
   testWidgets('home totals today without income', (tester) async {
     await preparePrefs(settings);

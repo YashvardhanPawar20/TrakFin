@@ -42,6 +42,9 @@ class _HomeScreenState extends State<HomeScreen> with LiveCaptures {
   }
 
   Future<void> _syncNow() async {
+    if (!_sync.isSignedIn) {
+      return toast(context, 'Sign in to sync. Your entries are safe here');
+    }
     if (!await _sync.isOnline()) {
       if (mounted) toast(context, "You're offline. Entries will sync later");
       return;
@@ -109,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> with LiveCaptures {
                       icon: Icons.mic_none_rounded,
                       title: 'Nothing logged today',
                       message:
-                          'Tap the mic and say it like you would to a friend: '
+                          'Hold the mic and say it like you would to a friend: '
                           '"Auto to work, 80 rupees"',
                     )
                   else
