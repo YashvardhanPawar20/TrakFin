@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TrakFin</string>
-    <string name="widget_description">Your latest entry, and a mic to add the next one</string>
-    <string name="widget_label">Latest entry</string>
-    <string name="widget_empty">Tap the mic to add one</string>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_mic_name">Mic</string>
+    <string name="widget_description">What you spent today, and a mic to add more</string>
+    <string name="widget_mic_description">Record an expense by voice</string>
+    <string name="widget_empty">Nothing spent today</string>
+    <string name="widget_no_data">Open to see today\'s total</string>
     <string name="widget_record">Record by voice</string>
 </resources>

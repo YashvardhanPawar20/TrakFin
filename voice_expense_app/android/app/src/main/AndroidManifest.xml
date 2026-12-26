@@ -44,6 +44,7 @@
         <!-- Home Screen Widget Receiver -->
         <receiver
             android:name=".TrakFinWidget"
+            android:label="@string/widget_today_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
@@ -51,6 +52,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/trakfin_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".TrakFinMicWidget"
+            android:label="@string/widget_mic_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/trakfin_mic_widget_info"/>
         </receiver>
 
         <!-- Widget Click Handler -->

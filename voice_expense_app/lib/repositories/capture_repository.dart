@@ -235,6 +235,7 @@ class CaptureRepository {
     try {
       final all = await _isar.getAllCaptures();
       final latest = all.where((c) => c.amount != null).firstOrNull;
+      await _widget.updateToday(all, DateTime.now());
       await (latest == null
           ? _widget.clearWidgetData()
           : _widget.updateWidgetData(latest));

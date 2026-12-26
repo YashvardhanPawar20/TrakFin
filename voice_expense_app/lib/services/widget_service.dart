@@ -1,5 +1,6 @@
 import 'package:home_widget/home_widget.dart';
 import '../models/capture_event.dart';
+import '../models/spending.dart';
 import '../services/preferences_service.dart';
 
 class WidgetService {
@@ -28,6 +29,29 @@ class WidgetService {
       iOSName: iOSWidgetName,
       androidName: androidWidgetName,
     );
+  }
+
+  /// Today's total for the Android widget. The date and a formatted zero let it
+  /// start again after midnight without the app running.
+  Future<void> updateToday(Iterable<CaptureEvent> all, DateTime now) async {
+    final expenses = all
+        .on(now)
+        .where((c) => c.isExpense && (c.amount ?? 0) > 0)
+        .toList();
+    final count = expenses.length;
+    for (final (key, value) in [
+      ('today_date', dayOf(now).toIso8601String().substring(0, 10)),
+      ('today_zero', money(0)),
+      ('today_spent', money(expenses.spent)),
+      (
+        'today_detail',
+        count == 0
+            ? 'Nothing spent today'
+            : 'spent today, $count ${count == 1 ? 'expense' : 'expenses'}'
+      ),
+    ]) {
+      await HomeWidget.saveWidgetData<String>(key, value);
+    }
   }
 
   String _formatTime(DateTime time) {
