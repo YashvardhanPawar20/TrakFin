@@ -286,7 +286,7 @@ mkdir -p /tmp/shots && SHOTS=/tmp/shots flutter test test/screens_test.dart
 4. Check notification center
 
 ### Test Widget
-1. Long press the home screen, open widgets and add TrakFin
+1. Long press the home screen, open widgets and add TrakFin. On Android there are two: "Today" (4x1, today's total and a mic) and "Mic" (1x1)
 2. Tap the widget's mic. The recorder opens, whether or not the app was running
 
 ### Reset Onboarding (Test Fresh Install)

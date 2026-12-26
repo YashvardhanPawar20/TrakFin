@@ -132,6 +132,19 @@ void main() {
     expect(widget['last_expense_title'], isNot('Lunch'));
   });
 
+  test('the home-screen widget shows what was spent today', () async {
+    await lunch(1200);
+    final entry = await lunch(50);
+    expect(widget['today_spent'], '₹1,250');
+    expect(widget['today_detail'], 'spent today, 2 expenses');
+    expect(widget['today_date'],
+        DateTime.now().toIso8601String().substring(0, 10));
+    expect(widget['today_zero'], '₹0');
+    await repository.deleteCapture(entry.id);
+    expect(widget['today_spent'], '₹1,200');
+    expect(widget['today_detail'], 'spent today, 1 expense');
+  });
+
   test('editing an entry logged before its account existed moves no money', () async {
     final entry = await repository.saveManual(
         title: 'Auto', amount: 500, category: 'Transport', paymentSource: 'Paytm');

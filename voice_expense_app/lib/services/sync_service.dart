@@ -370,6 +370,7 @@ class SyncService {
     await _prefs.clearProfile();
     await deleteAllCaptureFiles();
     try {
+      await WidgetService().updateToday(const [], DateTime.now());
       await WidgetService().clearWidgetData();
       await NotificationService().refreshSchedule();
     } catch (e) {
