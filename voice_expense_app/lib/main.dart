@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -83,14 +85,37 @@ class _GateState extends State<_Gate> {
   bool _setUpOffline = false;
   String? _restoringFor;
   Future<void>? _restore;
+  final _users = FirebaseAuth.instance.authStateChanges();
+
+  /// Just after the phone restarts, Firebase can take a few seconds to say who
+  /// is signed in. Someone who was here before waits for that instead of being
+  /// shown the sign-in screen.
+  Timer? _waitingForUser;
+
+  @override
+  void initState() {
+    super.initState();
+    if (FirebaseAuth.instance.currentUser == null &&
+        _prefs.restoredFor != null) {
+      _waitingForUser = Timer(const Duration(seconds: 5),
+          () => setState(() => _waitingForUser = null));
+    }
+  }
+
+  @override
+  void dispose() {
+    _waitingForUser?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
+        stream: _users,
         initialData: FirebaseAuth.instance.currentUser,
         builder: (context, snapshot) {
           final uid = snapshot.data?.uid;
           if (uid == null) {
+            if (_waitingForUser != null) return const _Restoring();
             _restore = null;
             _restoringFor = null;
             _setUpOffline = false;
@@ -104,6 +129,8 @@ class _GateState extends State<_Gate> {
             }
             return _home();
           }
+          _waitingForUser?.cancel();
+          _waitingForUser = null;
           if (_restoringFor != uid) {
             _restoringFor = uid;
             _restore = SyncService().refresh();
