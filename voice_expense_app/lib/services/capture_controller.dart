@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,10 @@ class CaptureController extends ChangeNotifier {
   CapturePhase phase = CapturePhase.idle;
   CaptureEvent? entry;
 
+  /// Another app has the sound for a moment, so nothing is being heard.
+  bool paused = false;
+  String? _path;
+
   /// Recent loudness, 0 to 1, newest last. Drives the waveform.
   final ValueNotifier<List<double>> levels = ValueNotifier(
     List.filled(barCount, 0),
@@ -53,6 +58,8 @@ class CaptureController extends ChangeNotifier {
       return;
     _set(CapturePhase.idle); // before the finished entry on screen goes away
     entry = null;
+    paused = false;
+    _path = null;
     levels.value = List.filled(barCount, 0);
     try {
       if (!await _recorder.hasPermission()) return _set(CapturePhase.denied);
@@ -64,7 +71,7 @@ class CaptureController extends ChangeNotifier {
           // Music stops while recording; after a notification sound we go on.
           audioInterruption: AudioInterruptionMode.pauseResume,
         ),
-        path:
+        path: _path =
             '${dir.path}/capture_${DateTime.now().millisecondsSinceEpoch}.m4a',
       );
       _amplitude = _recorder
@@ -72,11 +79,13 @@ class CaptureController extends ChangeNotifier {
           .listen((a) => _addLevel(a.current));
       _state = _recorder.onStateChanged().listen((s) {
         _paused?.cancel();
+        paused = s == RecordState.pause;
         // Another app kept the sound, so nothing more would be heard.
-        if (s == RecordState.pause) {
-          _paused = Timer(const Duration(seconds: 4), stop);
-        }
-      });
+        if (paused) _paused = Timer(const Duration(seconds: 4), stop);
+        // The system ended it: keep what was said up to then.
+        if (s == RecordState.stop) unawaited(stop());
+        if (!_disposed) notifyListeners();
+      }, onError: (Object e) => debugPrint('Recorder: $e'));
       _limit = Timer(maxLength, stop);
       _set(CapturePhase.recording);
     } catch (e) {
@@ -107,8 +116,11 @@ class CaptureController extends ChangeNotifier {
     _set(CapturePhase.thinking);
     await _stopListening();
     try {
-      final path = await _recorder.stop();
-      if (path == null) return _set(CapturePhase.failed);
+      // If the system already stopped it, the recorder has forgotten the path.
+      final path = await _recorder.stop() ?? _path;
+      if (path == null || !await File(path).exists()) {
+        return _set(CapturePhase.failed);
+      }
       // Stored before any network call, so the recording is safe either way.
       entry = await _repository.saveRecording(path);
     } catch (e) {

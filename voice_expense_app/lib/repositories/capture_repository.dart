@@ -78,7 +78,10 @@ class CaptureRepository {
     final spokenSource = result['payment_source'] as String?;
     capture
       ..rawText = result['title'] ?? result['raw_text'] ?? capture.rawText
-      ..amount = (result['amount'] as num?)?.toDouble()
+      ..amount = switch (result['amount']) {
+        final num n => (n * 100).roundToDouble() / 100,
+        _ => null,
+      }
       ..category = result['category']
       ..merchant = result['merchant']
       ..transactionType = result['transaction_type'] == 'income'

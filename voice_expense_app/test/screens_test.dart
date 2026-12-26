@@ -29,6 +29,8 @@ class FakeCapture extends ChangeNotifier implements CaptureController {
   @override
   CaptureEvent? entry;
   @override
+  bool paused = false;
+  @override
   final levels = ValueNotifier([
     for (var i = 0; i < CaptureController.barCount; i++) (i * 37 % 100) / 100,
   ]);
@@ -91,6 +93,9 @@ void main() {
     'onboarding': () => OnboardingScreen(onComplete: () {}),
     'auth': () => const AuthScreen(),
     'recording': () => RecordScreen(controller: FakeCapture(CapturePhase.recording)),
+    'starting': () => RecordScreen(controller: FakeCapture(CapturePhase.idle)),
+    'paused': () => RecordScreen(
+        controller: FakeCapture(CapturePhase.recording)..paused = true),
     'done': () => RecordScreen(
         controller: FakeCapture(CapturePhase.done, entry('Coffee at Starbucks', 250))),
     'later': () => RecordScreen(controller: FakeCapture(CapturePhase.savedForLater)),

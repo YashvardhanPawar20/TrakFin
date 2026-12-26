@@ -56,7 +56,7 @@ void main() {
       ('1,250', 1250.0), ('1,00,000', 100000.0), ('1,250.50', 1250.5),
       ('12,50', 12.5), ('12,5', 12.5), ('1.250,50', 1250.5), ('80', 80.0),
       ('1.250', 1250.0), ('1.250.000', 1250000.0), ('0.125', 0.13),
-      ('1250.5', 1250.5), ('1250,50', 1250.5),
+      ('1250.5', 1250.5), ('1000,000', 1000000.0), ('1250,50', 1250.5),
       ('-99.5', -99.5), ('', null), ('1.2.3', null), (',', null),
     ]) {
       expect(parseAmount(text), value, reason: text);
@@ -85,6 +85,8 @@ void main() {
       await prefs.addAccount('ICICI-Salary', 'bank', 0);
       await prefs.addAccount('三菱銀行', 'bank', 0);
       expect(prefs.resolveAccount('icici')?['name'], 'ICICI-Salary');
+      await prefs.addAccount('KotakBank', 'bank', 0);
+      expect(prefs.resolveAccount('kotak')?['name'], 'KotakBank');
       expect(prefs.resolveAccount('三菱')?['name'], '三菱銀行');
     });
 

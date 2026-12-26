@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' show ClientException;
 import 'package:uuid/uuid.dart';
 
 import '../models/capture_event.dart';
@@ -151,11 +150,8 @@ class SyncService {
           if (c.syncState == SyncState.pending) c.syncState = SyncState.failed;
         });
         // No reply at all: the rest would only wait for the same timeout.
-        if (e is TimeoutException ||
-            e is SocketException ||
-            e is ClientException) {
-          return;
-        }
+        // A missing recording is only this entry's problem.
+        if (e is! ApiException && e is! FileSystemException) return;
       }
     }
     await _repository.refreshWidget();
@@ -262,6 +258,9 @@ class SyncService {
     if (isRestored) return;
     _stillSignedIn(uid);
     await _prefs.setRestoredFor(uid);
+  }
+
+  Future<void> _setReminders() async {
     try {
       await NotificationService().refreshSchedule();
     } catch (e) {
@@ -273,8 +272,10 @@ class SyncService {
   Future<void> _syncProfile(String uid) async {
     for (var attempt = 1;; attempt++) {
       final fetched = await _api.fetchProfile();
+      final reminders = _prefs.notificationsEnabled;
       await _repository.mergeProfile(fetched.profile,
           check: () => _stillSignedIn(uid));
+      if (_prefs.notificationsEnabled != reminders) await _setReminders();
       if (!_prefs.isProfileDirty) return;
 
       final profile = _prefs.exportProfile();

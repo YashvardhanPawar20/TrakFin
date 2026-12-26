@@ -171,11 +171,13 @@ class PreferencesService extends ChangeNotifier {
       return null;
     }
     final unspaced = RegExp(
-      r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]',
+      r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Hangul}]',
       unicode: true,
     ).hasMatch(spoken);
     for (final matches in <bool Function(List<String>)>[
       (w) => wanted.every(w.contains) || w.every(wanted.contains),
+      // "ICICI" for "ICICIBank"
+      if (spoken.length >= 4) (w) => w.join(' ').startsWith(spoken),
       if (unspaced)
         (w) => w.join(' ').contains(spoken) || spoken.contains(w.join(' ')),
     ]) {

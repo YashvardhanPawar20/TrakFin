@@ -46,7 +46,7 @@ class _EntryFormState extends State<_EntryForm> {
   String? _error;
 
   static String _plain(double? v) =>
-      v == null ? '' : (v % 1 == 0 ? v.toInt().toString() : v.toString());
+      v == null ? '' : (v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2));
 
   @override
   void dispose() {

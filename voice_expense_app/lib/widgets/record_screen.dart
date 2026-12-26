@@ -135,9 +135,8 @@ class _RecordScreenState extends State<RecordScreen>
                   child: KeyedSubtree(
                     key: ValueKey(phase),
                     child: switch (phase) {
-                      CapturePhase.idle ||
-                      CapturePhase.recording =>
-                        _recording(),
+                      CapturePhase.idle => _starting(),
+                      CapturePhase.recording => _recording(),
                       CapturePhase.thinking => _thinking(),
                       CapturePhase.done => _done(),
                       CapturePhase.savedForLater => _message(
@@ -174,15 +173,26 @@ class _RecordScreenState extends State<RecordScreen>
     );
   }
 
+  /// Never the listening screen: words said now would be lost.
+  Widget _starting() => Center(
+        child: Text('Turning on the mic', style: display(26, TfColors.indigo)),
+      );
+
   Widget _recording() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 28),
-          Text('What did\nyou spend?', style: display(46, TfColors.indigo)),
+          Text(
+              _capture.paused
+                  ? 'Hold on a\nmoment'
+                  : 'What did\nyou spend?',
+              style: display(46, TfColors.indigo)),
           const SizedBox(height: 14),
-          const Text(
-            '"Coffee 250 from HDFC"\n"Got 500 from Rahul in cash"',
-            style: TextStyle(fontSize: 18, height: 1.5),
+          Text(
+            _capture.paused
+                ? 'Another app is using the sound.\nRepeat the last part after this.'
+                : '"Coffee 250 from HDFC"\n"Got 500 from Rahul in cash"',
+            style: const TextStyle(fontSize: 18, height: 1.5),
           ),
           Expanded(
             child: Center(
@@ -190,7 +200,7 @@ class _RecordScreenState extends State<RecordScreen>
                 height: 150,
                 width: double.infinity,
                 child: Semantics(
-                  label: 'Listening',
+                  label: _capture.paused ? 'Paused' : 'Listening',
                   child: CustomPaint(painter: _Waveform(_capture.levels)),
                 ),
               ),
