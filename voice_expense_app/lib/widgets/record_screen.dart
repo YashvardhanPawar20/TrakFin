@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -18,16 +19,18 @@ final ValueNotifier<bool> voiceRequested = ValueNotifier(false);
 const recorderRoute = 'recorder';
 
 /// Open the recorder, growing out of the mic button.
-Future<void> openRecorder(BuildContext context) {
-  HapticFeedback.mediumImpact();
+///
+/// With a [controller] that is already recording it carries on from there.
+Future<void> openRecorder(BuildContext context, {CaptureController? controller}) {
+  if (controller == null) HapticFeedback.mediumImpact();
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder(
       settings: const RouteSettings(name: recorderRoute),
-      transitionDuration: context.reduceMotion
+      transitionDuration: context.reduceMotion || controller != null
           ? Duration.zero
           : const Duration(milliseconds: 380),
       reverseTransitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (_, _, _) => const RecordScreen(),
+      pageBuilder: (_, _, _) => RecordScreen(controller: controller),
       transitionsBuilder: (_, animation, _, child) => AnimatedBuilder(
         animation: animation,
         child: child,
@@ -39,6 +42,96 @@ Future<void> openRecorder(BuildContext context) {
     ),
   );
 }
+
+/// One press of the mic button. It listens from the moment the finger lands, so
+/// no words are lost. Held, it finishes on release, and sliding up cancels.
+/// After a quick tap it goes on hands-free.
+class MicPress {
+  /// With less heard than this it was a tap, or the mic was slow to start.
+  /// Either way there is nothing to save yet, so it goes on hands-free.
+  static const minHeard = Duration(milliseconds: 500);
+  static const cancelDistance = 120.0;
+
+  MicPress(this._context, {CaptureController? controller})
+      : _capture = controller ?? CaptureController() {
+    HapticFeedback.mediumImpact();
+    // An overlay, because opening a page would cancel the touch.
+    _overlay = OverlayEntry(
+      builder: (context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: context.reduceMotion ? 1 : 0, end: 1),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOutCubic,
+        builder: (_, t, child) =>
+            ClipPath(clipper: _FromMic(t), child: child),
+        child: RecordScreen(controller: _capture, letGo: _letGo),
+      ),
+    );
+    Overlay.of(_context, rootOverlay: true).insert(_overlay);
+    _capture.addListener(_onChange);
+    _capture.start();
+  }
+
+  final BuildContext _context;
+  final CaptureController _capture;
+  final _letGo = ValueNotifier(LetGo.finishes);
+  final _finished = Completer<void>();
+  late final OverlayEntry _overlay;
+  bool _released = false;
+  bool _covering = true;
+
+  /// Completes when the recorder has closed.
+  Future<void> get finished => _finished.future;
+
+  void move(double upwards) => _letGo.value =
+      upwards > cancelDistance ? LetGo.cancels : LetGo.finishes;
+
+  /// The recording ended by itself, or the mic isn't allowed.
+  void _onChange() {
+    if (_capture.phase != CapturePhase.idle &&
+        _capture.phase != CapturePhase.recording) {
+      _end(LetGo.finishes); // nobody let go, so never a cancel
+    }
+  }
+
+  Future<void> release() => _end(_letGo.value);
+
+  Future<void> _end(LetGo action) async {
+    if (_released) return;
+    _released = true;
+    _capture.removeListener(_onChange);
+    try {
+      if (action == LetGo.cancels) {
+        _removeOverlay();
+        await _capture.cancel();
+        return;
+      }
+      if (_capture.phase == CapturePhase.recording &&
+          (_capture.recorded >= minHeard || !_context.mounted)) {
+        unawaited(_capture.stop());
+      }
+      if (!_context.mounted) return;
+      final closed = openRecorder(_context, controller: _capture);
+      // The page has to be drawn before what covers it goes away.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _removeOverlay());
+      await closed;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    } finally {
+      // Not while the controller is still telling its listeners.
+      await Future<void>.value();
+      _removeOverlay();
+      _capture.dispose();
+      _finished.complete();
+    }
+  }
+
+  void _removeOverlay() {
+    // `mounted` only changes with the next frame.
+    if (_covering) _overlay.remove();
+    _covering = false;
+  }
+}
+
+enum LetGo { finishes, cancels }
 
 class _FromMic extends CustomClipper<Path> {
   final double t;
@@ -59,7 +152,10 @@ class _FromMic extends CustomClipper<Path> {
 class RecordScreen extends StatefulWidget {
   /// Supplied in tests; otherwise the screen makes one and starts it.
   final CaptureController? controller;
-  const RecordScreen({super.key, this.controller});
+
+  /// Set while the mic button is held: what letting go will do.
+  final ValueListenable<LetGo>? letGo;
+  const RecordScreen({super.key, this.controller, this.letGo});
 
   @override
   State<RecordScreen> createState() => _RecordScreenState();
@@ -141,8 +237,12 @@ class _RecordScreenState extends State<RecordScreen>
                       CapturePhase.done => _done(),
                       CapturePhase.savedForLater => _message(
                           'Saved for later',
-                          "Your recording is safe on this phone. We'll fill in "
-                              'the details as soon as the server can be reached.',
+                          _capture.needsSignIn
+                              ? 'Your recording is safe on this phone. Sign in '
+                                  "and we'll fill in the details."
+                              : "Your recording is safe on this phone. We'll "
+                                  'fill in the details as soon as the server '
+                                  'can be reached.',
                           'Done',
                           _close,
                         ),
@@ -206,17 +306,45 @@ class _RecordScreenState extends State<RecordScreen>
               ),
             ),
           ),
-          _InkButton(label: "That's it", onPressed: _capture.stop),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: () async {
-              await _capture.cancel();
-              if (mounted) _close();
-            },
-            style: TextButton.styleFrom(foregroundColor: TfColors.indigo),
-            child: const Text('Cancel'),
-          ),
+          if (widget.letGo case final letGo?)
+            ValueListenableBuilder(
+              valueListenable: letGo,
+              builder: (_, action, _) => _held(action),
+            )
+          else ...[
+            _InkButton(label: "That's it", onPressed: _capture.stop),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () async {
+                await _capture.cancel();
+                if (mounted) _close();
+              },
+              style: TextButton.styleFrom(foregroundColor: TfColors.indigo),
+              child: const Text('Cancel'),
+            ),
+          ],
         ],
+      );
+
+  /// Sits above the finger, which covers the bottom of the screen.
+  Widget _held(LetGo action) => Padding(
+        padding: const EdgeInsets.only(bottom: 96),
+        child: Column(
+          children: [
+            Text(
+              action == LetGo.cancels ? 'Let go to cancel' : "Let go when you're done",
+              textAlign: TextAlign.center,
+              style: display(24, TfColors.indigo),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              action == LetGo.cancels
+                  ? 'Slide back down to keep it'
+                  : 'Slide up to cancel',
+              style: const TextStyle(fontSize: 17),
+            ),
+          ],
+        ),
       );
 
   Widget _thinking() => Center(
