@@ -15,7 +15,8 @@ and renews the HTTPS certificate. The data is in MongoDB Atlas.
    - `server.env`: same as `backend/.env`, without `FIREBASE_CREDENTIALS`
    - `firebase_key.json`, readable by the container (`chmod 644`; the folder itself is root-only)
    - `deploy.env`: `DOMAIN=your-name.duckdns.org`
-5. `sudo /opt/trakfin/deploy/deploy.sh` starts it, and later updates it, from `production`.
+5. `sudo /opt/trakfin/deploy/deploy.sh` starts it, and later updates it, from `production`,
+   so merge `master` into `production` first.
 
 **Backups** run nightly into `/var/backups/trakfin` and the last 14 are kept. To
 put one back (only adds what is missing):

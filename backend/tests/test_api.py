@@ -220,3 +220,24 @@ def test_backup_restores_only_what_is_missing(expenses):
         "_id": 1, "amount": 250.0, "title": "चाय", "created_at": created
     }
     assert expenses.find_one({"_id": 2})["amount"] == 70
+
+
+def test_restore_keeps_erased_data_erased(client, expenses):
+    from io import BytesIO
+
+    from scripts.backup import dump, restore
+
+    db = expenses.database
+    for user in ("alice", "bob"):
+        expenses.insert_one({"_id": user, "user_id": user, "amount": 5})
+        db.profiles.insert_one({"_id": user, "profile": {}})
+    saved = BytesIO()
+    assert dump(db, saved) == 4
+
+    assert client.delete("/account/data", headers={"Authorization": "Bearer alice"}).status_code == 200
+    expenses.delete_many({})
+    db.profiles.delete_many({})
+    saved.seek(0)
+    assert restore(db, saved) == 2
+    assert [d["_id"] for d in expenses.find()] == ["bob"]
+    assert [d["_id"] for d in db.profiles.find()] == ["bob"]
