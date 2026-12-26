@@ -1,95 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="16dp"
     android:background="@drawable/widget_background"
-    android:id="@+id/widget_container">
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="18dp">
 
-    <!-- Header Row: Logo + Title -->
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="TrakFin"
-            android:textColor="#00E5A0"
-            android:textSize="18sp"
-            android:textStyle="bold"/>
-
-        <ImageView
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:src="@android:drawable/ic_btn_speak_now"
-            android:contentDescription="Record"
-            android:id="@+id/widget_mic_button"/>
-    </LinearLayout>
-
-    <!-- Divider -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:background="#33FFFFFF"/>
-
-    <!-- Last Expense Row -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Last Expense"
-                android:textColor="#80FFFFFF"
-                android:textSize="11sp"
-                android:id="@+id/widget_label"/>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Tap mic to add"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:id="@+id/widget_expense_title"/>
-        </LinearLayout>
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text=""
-            android:textColor="#00E5A0"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:id="@+id/widget_expense_amount"/>
+            android:text="@string/widget_label"
+            android:textColor="@color/widget_muted"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_expense_amount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="@color/widget_ink"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_expense_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_empty"
+            android:textColor="@color/widget_ink"
+            android:textSize="15sp" />
     </LinearLayout>
 
-    <!-- Time -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text=""
-        android:textColor="#66FFFFFF"
-        android:textSize="11sp"
-        android:id="@+id/widget_expense_time"/>
-
+    <ImageView
+        android:id="@+id/widget_mic_button"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_marginStart="12dp"
+        android:background="@drawable/widget_mic_background"
+        android:contentDescription="@string/widget_record"
+        android:padding="15dp"
+        android:src="@drawable/ic_mic" />
 </LinearLayout>

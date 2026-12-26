@@ -27,12 +27,12 @@ TrakFin/
 ### Start Everything
 ```bash
 # Terminal 1: Start Backend
-cd /Users/yash/Documents/Projects/TrakFin/backend
+cd backend
 source venv/bin/activate
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 # Terminal 2: Start Flutter App (Simulator)
-cd /Users/yash/Documents/Projects/TrakFin/voice_expense_app
+cd voice_expense_app
 flutter run -d "iPhone 16 Pro"
 ```
 
@@ -42,7 +42,7 @@ flutter run -d "iPhone 16 Pro"
 
 ### Start Backend
 ```bash
-cd /Users/yash/Documents/Projects/TrakFin/backend
+cd backend
 source venv/bin/activate
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```
@@ -61,11 +61,25 @@ curl http://127.0.0.1:8000/health
 lsof -i :8000
 ```
 
+### First-Time Setup
+```bash
+cd backend
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env    # then fill in MongoDB and Gemini
+```
+Save the Firebase service account key as `backend/firebase_key.json`. Never commit it or `.env`.
+
 ### Test Voice API Endpoint
+Every route except `/health` needs a signed-in user's Firebase ID token.
 ```bash
 curl -X POST "http://127.0.0.1:8000/capture/voice" \
+  -H "Authorization: Bearer $ID_TOKEN" \
+  -F "client_id=$(uuidgen)" \
+  -F "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -F "file=@test_audio.m4a"
 ```
+Sending the same `client_id` again returns the first result and does not add a second entry.
 
 ### View Backend Logs
 The logs appear in real-time in the terminal where uvicorn is running.
@@ -97,7 +111,7 @@ xcrun simctl shutdown all
 
 ### Run App on Simulator
 ```bash
-cd /Users/yash/Documents/Projects/TrakFin/voice_expense_app
+cd voice_expense_app
 flutter run -d "iPhone 16 Pro"
 ```
 
@@ -107,27 +121,22 @@ flutter run -d "iPhone 16 Pro"
 
 ## 📲 Physical Device
 
-### Prerequisites
-1. iPhone connected via USB or on same WiFi network
-2. Developer mode enabled on device
-3. Trust the computer on iPhone
-
-### Find Your Mac's IP Address
+### Android Phone over USB
+1. On the phone, open Settings > About phone > Software information and tap "Build number" 7 times.
+2. In Developer options, turn on "USB debugging", connect the cable and allow this computer.
+3. Let the phone reach the backend on your computer, then run the app:
 ```bash
-ipconfig getifaddr en0
-# or
-ifconfig | grep "inet " | grep -v 127.0.0.1
+adb reverse tcp:8000 tcp:8000
+cd voice_expense_app
+flutter run
 ```
 
-### Update API URL for Physical Device
-Edit: `lib/services/api_service.dart`
-```dart
-// For physical device, use your Mac's IP:
-static const String baseUrl = 'http://YOUR_MAC_IP:8000';
-
-// For simulator:
-static const String baseUrl = 'http://127.0.0.1:8000';
+### iPhone or Wi-Fi
+Pass the backend address when building. There is no code to edit.
+```bash
+flutter run --dart-define=API_URL=http://YOUR_MAC_IP:8000
 ```
+Find the address with `ipconfig getifaddr en0`. Android release builds only accept `https://` addresses.
 
 ### List Connected Devices
 ```bash
@@ -136,7 +145,7 @@ flutter devices
 
 ### Run App on Physical Device
 ```bash
-cd /Users/yash/Documents/Projects/TrakFin/voice_expense_app
+cd voice_expense_app
 
 # Debug mode
 flutter run
@@ -205,15 +214,6 @@ xcrun simctl uninstall booted com.example.voiceExpenseApp
 flutter run
 ```
 
-### Check Pending Syncs in Code
-The app logs sync activity:
-```
-flutter: 📶 Network restored, checking for pending syncs...
-flutter: 🔄 Found X captures to sync
-flutter: ✅ Synced capture 123
-flutter: ❌ Failed to sync capture 456: error
-```
-
 ---
 
 ## 🔧 Debugging
@@ -256,6 +256,16 @@ Features:
 
 ## 🧪 Testing Features
 
+### Automated Tests
+```bash
+cd backend && python -m pytest -q
+cd voice_expense_app && flutter test
+```
+Save a picture of every screen, light and dark:
+```bash
+mkdir -p /tmp/shots && SHOTS=/tmp/shots flutter test test/screens_test.dart
+```
+
 ### Test Voice Recording
 1. Open app → Tap mic button
 2. Speak: "Coffee at Starbucks, 250 rupees"
@@ -265,20 +275,19 @@ Features:
 ### Test Offline Mode
 1. Enable airplane mode on device
 2. Record an expense
-3. Check it saves with "pending sync" status
+3. Check it shows "Waiting" and a sync card on Home
 4. Disable airplane mode
 5. Watch auto-sync happen
 
 ### Test Notifications
-1. Go to hamburger menu → Notifications
-2. Enable notifications
-3. Tap "Test Push Notification"
+1. Go to Home → settings icon → Notifications
+2. Turn on Reminders
+3. Tap "Send a test notification"
 4. Check notification center
 
-### Test Widget (iOS)
-1. Add TrakFin widget to home screen
-2. Long press home screen → + button → Search "TrakFin"
-3. Tap widget mic to launch app
+### Test Widget
+1. Long press the home screen, open widgets and add TrakFin
+2. Tap the widget's mic. The recorder opens, whether or not the app was running
 
 ### Reset Onboarding (Test Fresh Install)
 Add temporarily to `main.dart` in `main()`:
@@ -301,7 +310,7 @@ The app now supports **income (inward transactions)** in addition to expenses:
 1. AI detects income keywords ("received", "got", "salary", "refund", etc.)
 2. Transaction is saved as `TransactionType.income`
 3. Balance is **added** to the payment source (not deducted)
-4. Card shows in **green** with **+** prefix and **down arrow** icon
+4. Entry shows in **green** with a **+**
 5. Shows "from X" if payer is detected
 
 **Income Keywords Detected:**
@@ -354,11 +363,14 @@ flutter run
 | Environment | URL |
 |-------------|-----|
 | Simulator | `http://127.0.0.1:8000` |
-| Physical Device | `http://<MAC_IP>:8000` |
-| Production | `https://api.trakfin.com` |
+| Physical Device | `--dart-define=API_URL=...` |
 
 ### Firebase
-Config file: `ios/Runner/GoogleService-Info.plist`
+Config files: `ios/Runner/GoogleService-Info.plist` and `android/app/google-services.json`
+
+Google sign-in on Android also needs the SHA-1 of the signing key registered in the Firebase project.
+Print it with `cd android && ./gradlew signingReport`, add it in Project settings, then download
+`google-services.json` again.
 
 ### App Group (Widget)
 ID: `group.com.trakfin.app`
@@ -383,8 +395,8 @@ flutter run
 
 ### Backend Connection Failed
 1. Check backend is running: `lsof -i :8000`
-2. Check correct IP in `api_service.dart`
-3. Ensure devices on same network
+2. On an Android phone over USB, run `adb reverse tcp:8000 tcp:8000` again after reconnecting
+3. Over Wi-Fi, check `API_URL` and that both devices share a network
 
 ### Widget Shows Blank
 1. Check App Group IDs match in both entitlements files
@@ -394,7 +406,7 @@ flutter run
 ### Notifications Not Working
 1. Check permissions in Settings
 2. Ensure `notificationsEnabled` is true in preferences
-3. Test with "Test Push Notification" button
+3. Use "Send a test notification"
 
 ---
 
@@ -438,4 +450,4 @@ for (var c in captures) {
 
 ---
 
-*Last Updated: January 29, 2025*
+*Last Updated: December 26, 2026*

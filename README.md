@@ -114,7 +114,7 @@ This approach helps prevent transaction loss due to temporary network interrupti
 
 ### 5. Quick-Access Mobile Widget
 
-TrakFin incorporates an iOS home-screen widget to provide quick access to the voice capture experience.
+TrakFin incorporates iOS and Android home-screen widgets to provide quick access to the voice capture experience.
 
 The objective is to reduce the number of interactions required to record an expense.
 
@@ -183,7 +183,9 @@ TrakFin currently follows a cross-platform mobile architecture with a dedicated 
 | Programming language | Dart |
 | Backend framework | Python FastAPI |
 | Backend language | Python |
-| Local persistence | Isar |
+| Local persistence | Isar (community edition) |
+| Cloud database | MongoDB |
+| Sign-in | Firebase Authentication |
 | API communication | REST |
 | iOS integration | Native iOS / WidgetKit integration |
 
@@ -296,7 +298,7 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Configure any required environment variables and external service credentials according to the backend implementation.
+Copy `.env.example` to `.env` and fill in the MongoDB address and Gemini key. Save the Firebase service account key as `firebase_key.json`.
 
 Start the FastAPI server:
 
@@ -348,9 +350,13 @@ For an iOS simulator, the local backend can be accessed through:
 http://127.0.0.1:8000
 ```
 
-For a physical mobile device connected to the same network, use the development machine's local IP address.
+For an Android phone on a USB cable, run `adb reverse tcp:8000 tcp:8000` and keep the default address.
 
-The API base URL is configured in the application's API service implementation.
+For any other device, pass the address when building:
+
+```bash
+flutter run --dart-define=API_URL=http://YOUR_COMPUTER_IP:8000
+```
 
 For production deployment, use a properly secured HTTPS endpoint.
 
@@ -368,8 +374,13 @@ A sample API request:
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/capture/voice" \
+  -H "Authorization: Bearer $ID_TOKEN" \
+  -F "client_id=$(uuidgen)" \
+  -F "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -F "file=@test_audio.m4a"
 ```
+
+`ID_TOKEN` is a signed-in user's Firebase ID token.
 
 ### Test Offline Functionality
 

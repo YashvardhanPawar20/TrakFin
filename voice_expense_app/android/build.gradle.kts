@@ -39,6 +39,21 @@ subprojects {
     }
 }
 
+// home_widget still targets Java 8, which its own dependencies no longer allow
+subprojects {
+    if (name == "home_widget") {
+        plugins.withId("com.android.library") {
+            extensions.getByType(com.android.build.api.variant.LibraryAndroidComponentsExtension::class.java)
+                .finalizeDsl {
+                    it.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+                    it.compileOptions.targetCompatibility = JavaVersion.VERSION_17
+                }
+        }
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+            compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+}
 
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)

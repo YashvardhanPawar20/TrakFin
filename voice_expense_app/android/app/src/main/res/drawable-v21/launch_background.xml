@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- TrakFin launch splash screen - dark theme (night mode) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/trakfin_background" />
+    <item android:drawable="@color/launch_background" />
 </layer-list>
