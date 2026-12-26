@@ -81,6 +81,16 @@ void main() {
       expect(prefs.resolveAccount('cash')?['name'], 'Wallet cash');
     });
 
+    test('cash goes to a physical wallet, never to a wallet app', () async {
+      await prefs.saveAccounts([]);
+      await prefs.addAccount('Paytm Wallet', 'wallet', 0);
+      expect(prefs.resolveAccount('cash'), isNull);
+      await prefs.addAccount('Physical Wallet', 'wallet', 0);
+      expect(prefs.resolveAccount('cash')?['name'], 'Physical Wallet');
+      await prefs.addAccount('Home', 'cash', 0);
+      expect(prefs.resolveAccount('cash')?['name'], 'Home');
+    });
+
     test('punctuation and scripts without spaces still match', () async {
       await prefs.addAccount('ICICI-Salary', 'bank', 0);
       await prefs.addAccount('三菱銀行', 'bank', 0);
